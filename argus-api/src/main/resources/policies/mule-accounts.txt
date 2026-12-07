@@ -1,0 +1,8 @@
+# Money Mule and Shared Device Policy
+A money mule account is used to receive and quickly move funds on behalf of someone else. Mule accounts often appear in groups that are controlled by one operator.
+
+Indicators of mule activity include several unrelated accounts logging in from the same device, funds that arrive and leave within hours, and money passed in a circle between a small set of accounts.
+
+When three or more accounts share one device, the analyst must open a case for the whole group, not for each account separately. All linked accounts are placed under review and new outgoing transfers are held for manual approval until the case is resolved.
+
+If the group is confirmed as a mule network, the accounts are frozen, the account holders are contacted through the verified channel on file, and the case is escalated to the compliance officer within one business day.

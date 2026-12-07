@@ -1,6 +1,4 @@
--- Argus core schema (Oracle Database 26ai / Free).
--- Runs once on first container start, as SYS inside FREEPDB1; objects are created in the ARGUS schema.
-ALTER SESSION SET CURRENT_SCHEMA = argus;
+-- V1: core Argus schema. Applied by Flyway on API startup; Flyway connects as the ARGUS user.
 
 CREATE TABLE accounts (
     account_id   VARCHAR2(40)  PRIMARY KEY,

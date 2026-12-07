@@ -1,0 +1,6 @@
+# Suspicious Activity Reporting and Case Closure Policy
+Every case must end with a recorded resolution. Use confirmed fraud when the evidence shows the activity was fraudulent or part of a laundering scheme, and false positive when the activity has a legitimate explanation.
+
+A suspicious activity report must be filed within five business days of the decision that activity is suspicious. The report describes the accounts involved, the amounts and dates, the patterns observed and the evidence reviewed. It must not tell the customer that a report was filed.
+
+The analyst documents the reasoning for the resolution so that a reviewer can understand the decision later. Closed cases are kept for at least five years and are used to compare new cases against past outcomes.

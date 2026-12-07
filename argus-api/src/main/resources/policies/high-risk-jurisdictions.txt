@@ -1,0 +1,6 @@
+# High-Risk Jurisdiction Transfers Policy
+Transactions that originate from or are sent to jurisdictions on the high-risk list require enhanced due diligence. The list currently includes North Korea, Iran and Syria and is reviewed every quarter.
+
+Any transfer from a listed jurisdiction above 10,000 in any currency must be held and reviewed by an analyst before it is released. The analyst records the stated purpose of the payment, the relationship between sender and recipient, and the source of funds.
+
+Where the customer cannot give a credible explanation, or where the transfer is combined with other warning signs such as unusually large amounts or rapid repeated payments, the case must be escalated and a suspicious activity report prepared.

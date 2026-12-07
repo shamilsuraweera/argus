@@ -1,5 +1,11 @@
 server:
   port: ${ARGUS_PORT:8090}
+  servlet:
+    session:
+      timeout: 8h
+      cookie:
+        http-only: true
+        same-site: lax
 
 spring:
   application:
@@ -13,15 +19,26 @@ spring:
     password: ${ARGUS_DB_PASSWORD:argus_pw}
 
 management:
-  health:
-    db:
-      enabled: false   # re-enable once the API persists to Oracle
   endpoints:
     web:
       exposure:
         include: health,info
 
 argus:
+  audit:
+    key: ${ARGUS_AUDIT_KEY:}
+  vector:
+    approximate: ${ARGUS_VECTOR_APPROXIMATE:true}
+    target-accuracy: ${ARGUS_VECTOR_ACCURACY:95}
+  security:
+    ingest-key: ${ARGUS_INGEST_KEY:}
+    admin-password: ${ARGUS_ADMIN_PASSWORD:}
+  copilot:
+    model: ${ARGUS_COPILOT_MODEL:claude-opus-5-5}
+    effort: ${ARGUS_COPILOT_EFFORT:medium}
+    max-tool-rounds: 8
+    max-tokens: 16000
+    timeout-seconds: 300
   scoring:
     high-amount-threshold: 10000
     velocity-window-seconds: 60
