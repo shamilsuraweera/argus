@@ -19,6 +19,12 @@ management:
         include: health,info
 
 argus:
+  copilot:
+    model: ${ARGUS_COPILOT_MODEL:claude-opus-5-5}
+    effort: ${ARGUS_COPILOT_EFFORT:medium}
+    max-tool-rounds: 8
+    max-tokens: 16000
+    timeout-seconds: 300
   scoring:
     high-amount-threshold: 10000
     velocity-window-seconds: 60

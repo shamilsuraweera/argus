@@ -6,7 +6,7 @@ ask questions in plain language, answered from graph, vector and policy data wit
 
 ## Status
 
-Phases 1 to 3: rules-based scoring, persistence to Oracle, alerts and cases, graph ring detection, vector search, transaction simulator.
+Phases 1 to 4: rules-based scoring, persistence to Oracle, alerts and cases, graph ring detection, vector search, an AI investigator copilot, transaction simulator.
 
 | Module | Purpose |
 |---|---|
@@ -27,6 +27,29 @@ Cases and policy text are turned into 384-dimension embeddings and stored in Ora
   bundled in the dependency jar, so it works offline). It sits behind the `Embedder` interface, so
   Oracle's in-database `VECTOR_EMBEDDING` can replace it later.
 - Searches are exact scans, which is right for this data size. Add a vector index when the data grows.
+
+### Investigator copilot
+
+A chat assistant for analysts, built on the Claude API (Anthropic Java SDK). It answers from Argus data only:
+it calls read-only tools (`list_cases`, `get_case`, `get_ring`, `similar_cases`, `search_policies`) that
+query Oracle, cites what it used, and advises rather than decides. Each question, its answer, the tools it
+called and the token usage are stored in `copilot_audit` (Flyway `V5`).
+
+```bash
+export ANTHROPIC_API_KEY=...        # or: ant auth login
+java -jar argus-api/target/argus-api-0.1.0-SNAPSHOT.jar
+
+curl -s localhost:8090/api/copilot/chat -H 'Content-Type: application/json' \
+  -d '{"message":"Which open case is riskiest, and have we seen anything like it before?"}'
+```
+
+Pass the returned `conversationId` to continue a chat; conversations live in memory (last 200) and reset on
+restart. Without credentials the endpoint returns 503 and the rest of Argus works as normal.
+
+| Setting | Default |
+|---|---|
+| `ARGUS_COPILOT_MODEL` | `claude-opus-5-5` |
+| `ARGUS_COPILOT_EFFORT` | `medium` |
 
 ## Requirements
 
@@ -62,6 +85,7 @@ MEDIUM and HIGH scores raise an alert. HIGH alerts are grouped into one active c
 | `GET /api/cases/{id}/similar?limit=5&resolvedOnly=false` | Past cases that look like this one, with their outcome |
 | `GET /api/search/cases?q=...` | Find cases from a plain-language description |
 | `GET /api/policies/search?q=...` | Find the policy passages that answer a question |
+| `POST /api/copilot/chat` | Ask the copilot a question. Body `{"message":"...","conversationId":"optional","caseId":"optional"}` |
 | `GET/POST /api/policies`, `DELETE /api/policies/{id}` | List, add (`{"title","content"}`) and remove policy documents |
 
 ### Graph ring detection
