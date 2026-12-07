@@ -18,9 +18,16 @@ public class VectorRepository {
     public record CaseFacts(String accountId, int alerts, int topScore, java.math.BigDecimal totalAmount) {}
 
     private final JdbcClient jdbc;
+    private final VectorProperties vector;
 
-    public VectorRepository(JdbcClient jdbc) {
+    public VectorRepository(JdbcClient jdbc, VectorProperties vector) {
         this.jdbc = jdbc;
+        this.vector = vector;
+    }
+
+    /** The row limit for a nearest-neighbour query: indexed and approximate, or an exact scan. */
+    static String fetch(boolean approximate, int targetAccuracy) {
+        return approximate ? "FETCH APPROX FIRST :n ROWS ONLY WITH TARGET ACCURACY " + targetAccuracy : "FETCH FIRST :n ROWS ONLY";
     }
 
     // ---- case summaries --------------------------------------------------------------------
@@ -80,16 +87,36 @@ public class VectorRepository {
                 .param("id", Ids.toBytes(caseId)).param("n", alertsSeen).update() > 0;
     }
 
+    /**
+     * Cases closest in meaning to the given one. Uses the vector index to find candidates, then drops the case itself and
+     * applies the outcome filter. If that leaves fewer rows than asked for (a filter can discard most candidates), it
+     * repeats as an exact scan so a result is never short because of the index.
+     */
     public List<SimilarCase> similarToCase(UUID caseId, int limit, boolean resolvedOnly) {
+        if (vector.approximate()) {
+            int candidates = Math.min(500, (resolvedOnly ? limit * 5 : limit) + 1);
+            List<SimilarCase> found = similarToCase(caseId, limit, candidates, resolvedOnly, true);
+            if (found.size() >= limit) return found;
+        }
+        return similarToCase(caseId, limit, Integer.MAX_VALUE, resolvedOnly, false);
+    }
+
+    private List<SimilarCase> similarToCase(UUID caseId, int limit, int candidates, boolean resolvedOnly, boolean approximate) {
         return jdbc.sql("""
-                SELECT c.id, c.title, c.status, c.resolution, c.account_id, c.summary,
-                       1 - VECTOR_DISTANCE(c.summary_embedding, ref.summary_embedding, COSINE) AS similarity
-                FROM fraud_cases c, fraud_cases ref
-                WHERE ref.id = :id AND c.id <> ref.id AND c.summary_embedding IS NOT NULL
-                  AND (:resolvedOnly = 0 OR c.resolution IS NOT NULL)
-                ORDER BY VECTOR_DISTANCE(c.summary_embedding, ref.summary_embedding, COSINE)
+                SELECT c.id, c.title, c.status, c.resolution, c.account_id, c.summary, 1 - n.dist AS similarity
+                FROM (SELECT id, VECTOR_DISTANCE(summary_embedding,
+                                  (SELECT summary_embedding FROM fraud_cases WHERE id = :id), COSINE) AS dist
+                      FROM fraud_cases WHERE summary_embedding IS NOT NULL
+                      ORDER BY VECTOR_DISTANCE(summary_embedding,
+                                  (SELECT summary_embedding FROM fraud_cases WHERE id = :id), COSINE)
+                      """ + fetch(approximate, vector.targetAccuracy()).replace(":n", ":k") + """
+                     ) n
+                JOIN fraud_cases c ON c.id = n.id
+                WHERE c.id <> :id AND (:resolvedOnly = 0 OR c.resolution IS NOT NULL)
+                ORDER BY n.dist
                 FETCH FIRST :n ROWS ONLY""")
-                .param("id", Ids.toBytes(caseId)).param("n", limit).param("resolvedOnly", resolvedOnly ? 1 : 0)
+                .param("id", Ids.toBytes(caseId)).param("k", candidates).param("n", limit)
+                .param("resolvedOnly", resolvedOnly ? 1 : 0)
                 .query(this::mapCase).list();
     }
 
@@ -99,7 +126,7 @@ public class VectorRepository {
                        1 - VECTOR_DISTANCE(c.summary_embedding, TO_VECTOR(:v, 384, FLOAT32), COSINE) AS similarity
                 FROM fraud_cases c WHERE c.summary_embedding IS NOT NULL
                 ORDER BY VECTOR_DISTANCE(c.summary_embedding, TO_VECTOR(:v, 384, FLOAT32), COSINE)
-                FETCH FIRST :n ROWS ONLY""")
+                """ + fetch(vector.approximate(), vector.targetAccuracy()))
                 .param("v", vectorLiteral).param("n", limit).query(this::mapCase).list();
     }
 
@@ -145,11 +172,13 @@ public class VectorRepository {
 
     public List<PolicyHit> searchPolicies(String vectorLiteral, int limit) {
         return jdbc.sql("""
-                SELECT d.id, d.title, c.chunk_no, c.content,
-                       1 - VECTOR_DISTANCE(c.embedding, TO_VECTOR(:v, 384, FLOAT32), COSINE) AS similarity
-                FROM policy_chunks c JOIN policy_documents d ON d.id = c.document_id
-                ORDER BY VECTOR_DISTANCE(c.embedding, TO_VECTOR(:v, 384, FLOAT32), COSINE)
-                FETCH FIRST :n ROWS ONLY""")
+                SELECT d.id, d.title, n.chunk_no, n.content, 1 - n.dist AS similarity
+                FROM (SELECT document_id, chunk_no, content, VECTOR_DISTANCE(embedding, TO_VECTOR(:v, 384, FLOAT32), COSINE) AS dist
+                      FROM policy_chunks
+                      ORDER BY VECTOR_DISTANCE(embedding, TO_VECTOR(:v, 384, FLOAT32), COSINE)
+                      """ + fetch(vector.approximate(), vector.targetAccuracy()) + """
+                     ) n JOIN policy_documents d ON d.id = n.document_id
+                ORDER BY n.dist""")
                 .param("v", vectorLiteral).param("n", limit)
                 .query((rs, i) -> new PolicyHit(Ids.fromBytes(rs.getBytes(1)), rs.getString(2), rs.getInt(3),
                         rs.getDouble(5), rs.getString(4))).list();

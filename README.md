@@ -26,7 +26,29 @@ Cases and policy text are turned into 384-dimension embeddings and stored in Ora
 - **Embedding model:** `all-MiniLM-L6-v2` through LangChain4j and ONNX Runtime, in-process (the model is
   bundled in the dependency jar, so it works offline). It sits behind the `Embedder` interface, so
   Oracle's in-database `VECTOR_EMBEDDING` can replace it later.
-- Searches are exact scans, which is right for this data size. Add a vector index when the data grows.
+
+#### Vector indexes
+
+Flyway `V8` adds an IVF (inverted file) vector index on case summaries and on policy chunks. IVF groups vectors around
+centroids and a query scans only the nearest groups, so it reads a fraction of the table. Queries use
+`FETCH APPROX FIRST n ROWS ONLY WITH TARGET ACCURACY 95`: the result is approximate by design.
+
+Measured on this machine (Oracle Free in Docker), 60,000 synthetic clustered 384-dimension vectors, top 10:
+
+| | Time per query | Recall of the true top 10 |
+|---|---|---|
+| Exact scan | 67 ms | 100% |
+| IVF index, target accuracy 80 to 99 | 8 ms | 100% |
+
+Recall is 100% here because the synthetic data forms tight clusters. Real embeddings are looser, so expect lower
+recall at a lower target. Building the index took 92 seconds; with the 12 cases in a fresh install, the optimizer
+simply scans the table, and the index starts to matter in the tens of thousands of rows.
+
+- If a filter leaves a similar-cases query short of the requested count, Argus repeats it as an exact scan, so the index never shortens a result.
+- `ARGUS_VECTOR_APPROXIMATE=false` switches back to exact scans; `ARGUS_VECTOR_ACCURACY` (50 to 99, default 95) sets the target.
+- `GET /api/vector/indexes` shows each index, its status and row count. `POST /api/vector/indexes/rebuild` (admin) rebuilds
+  them; an IVF index keeps the centroids it was built with, so rebuild after the data has grown or changed a lot.
+- I used IVF because it needs no database setting. The in-memory HNSW index is faster but needs `VECTOR_MEMORY_SIZE`, which is 0 by default.
 
 ### Investigator copilot
 
@@ -172,4 +194,4 @@ Needs `ANTHROPIC_API_KEY`, like the copilot. Drafts are AI-generated and must be
 2. Graph: ring detection with SQL/PGQ property graphs
 3. Vectors: embeddings, similar-case search, policy retrieval
 4. Copilot: tool-using assistant and chat UI
-5. Polish: audit trail, SAR drafting, dashboards, authentication with roles (done); vector index (next)
+5. Polish: audit trail, SAR drafting, dashboards, authentication with roles and vector indexes (done); tamper-evident audit (next)

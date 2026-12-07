@@ -96,6 +96,7 @@ public class SecurityConfig {
                     .requestMatchers("/api/auth/**").authenticated()
                     .requestMatchers(POST, "/api/transactions").hasRole("INGEST")
                     .requestMatchers("/api/users", "/api/users/**").hasRole("ADMIN")
+                    .requestMatchers(POST, "/api/vector/**").hasRole("ADMIN")
                     .requestMatchers(POST, "/api/sar/*/approve").hasRole("MANAGER")
                     .requestMatchers(POST, "/api/policies").hasRole("MANAGER")
                     .requestMatchers(DELETE, "/api/policies/*").hasRole("MANAGER")
