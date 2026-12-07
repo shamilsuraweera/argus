@@ -1,0 +1,6 @@
+# Structuring and Rapid Activity Policy
+Structuring means splitting a large amount into several smaller payments to stay below reporting thresholds. Rapid repeated transactions from one account within a short window are a common sign of structuring or of an account that has been taken over.
+
+When an account sends more than five payments within one minute, the system raises a velocity alert. The analyst compares the pattern with the customer's normal behaviour, checks whether the payments go to the same recipient, and contacts the customer if the activity cannot be explained.
+
+Velocity alerts that occur together with large amounts are treated as high priority. Repeated velocity alerts on the same account are grouped into a single case so the full pattern is visible.

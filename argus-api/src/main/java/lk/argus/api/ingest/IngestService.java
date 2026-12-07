@@ -52,6 +52,7 @@ public class IngestService {
         }
         UUID alertId = UUID.randomUUID();
         alerts.save(alertId, tx.id(), risk.score(), json.writeValueAsString(risk.hits()), caseId);
+        if (caseId != null) cases.markStale(caseId);
         return new IngestResult(risk, alertId, caseId);
     }
 }

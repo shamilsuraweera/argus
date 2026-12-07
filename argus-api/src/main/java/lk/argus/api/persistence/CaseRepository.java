@@ -11,16 +11,18 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class CaseRepository {
 
-    public record CaseView(UUID id, String title, String status, String assignee, String accountId,
+    public record CaseView(UUID id, String title, String status, String resolution, String assignee, String accountId,
                            Instant openedAt, Instant closedAt, int alertCount, int maxScore) {}
+
+    public static final List<String> RESOLUTIONS = List.of("CONFIRMED_FRAUD", "FALSE_POSITIVE");
 
     public static final List<String> STATUSES = List.of("OPEN", "INVESTIGATING", "ESCALATED", "CLOSED");
 
     private static final String SELECT = """
-            SELECT c.id, c.title, c.status, c.assignee, c.account_id, c.opened_at, c.closed_at,
+            SELECT c.id, c.title, c.status, c.resolution, c.assignee, c.account_id, c.opened_at, c.closed_at,
                    COUNT(a.id) AS alert_count, NVL(MAX(a.score), 0) AS max_score
             FROM fraud_cases c LEFT JOIN alerts a ON a.case_id = c.id""";
-    private static final String GROUP = " GROUP BY c.id, c.title, c.status, c.assignee, c.account_id, c.opened_at, c.closed_at";
+    private static final String GROUP = " GROUP BY c.id, c.title, c.status, c.resolution, c.assignee, c.account_id, c.opened_at, c.closed_at";
 
     private final JdbcClient jdbc;
 
@@ -57,20 +59,29 @@ public class CaseRepository {
                 .param("id", Ids.toBytes(id)).query(this::map).optional();
     }
 
-    public boolean updateStatus(UUID id, String status) {
+    /** Resolution is only kept for closed cases; reopening a case clears it. */
+    public boolean updateStatus(UUID id, String status, String resolution) {
+        boolean closed = "CLOSED".equals(status);
         return jdbc.sql("""
                 UPDATE fraud_cases
                 SET status = :status,
-                    closed_at = CASE WHEN :status = 'CLOSED' THEN SYSTIMESTAMP ELSE NULL END
+                    resolution = :resolution,
+                    closed_at = CASE WHEN :closed = 1 THEN SYSTIMESTAMP ELSE NULL END
                 WHERE id = :id""")
-                .param("status", status).param("id", Ids.toBytes(id)).update() > 0;
+                .param("status", status).param("resolution", closed ? resolution : null)
+                .param("closed", closed ? 1 : 0).param("id", Ids.toBytes(id)).update() > 0;
+    }
+
+    /** New evidence arrived: the case summary and its embedding need rebuilding. */
+    public void markStale(UUID id) {
+        jdbc.sql("UPDATE fraud_cases SET summary_stale = 1 WHERE id = :id").param("id", Ids.toBytes(id)).update();
     }
 
     private CaseView map(java.sql.ResultSet rs, int row) throws java.sql.SQLException {
         OffsetDateTime closed = rs.getObject("closed_at", OffsetDateTime.class);
         return new CaseView(
                 Ids.fromBytes(rs.getBytes("id")), rs.getString("title"), rs.getString("status"),
-                rs.getString("assignee"), rs.getString("account_id"),
+                rs.getString("resolution"), rs.getString("assignee"), rs.getString("account_id"),
                 rs.getObject("opened_at", OffsetDateTime.class).toInstant(),
                 closed == null ? null : closed.toInstant(),
                 rs.getInt("alert_count"), rs.getInt("max_score"));

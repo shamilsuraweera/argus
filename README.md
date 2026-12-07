@@ -6,13 +6,27 @@ ask questions in plain language, answered from graph, vector and policy data wit
 
 ## Status
 
-Phases 1 and 2: rules-based scoring, persistence to Oracle, alerts and cases, graph ring detection, transaction simulator.
+Phases 1 to 3: rules-based scoring, persistence to Oracle, alerts and cases, graph ring detection, vector search, transaction simulator.
 
 | Module | Purpose |
 |---|---|
 | `argus-common` | Shared domain records (`Transaction`, `RiskAssessment`, `RuleHit`) |
 | `argus-api` | Spring Boot 4 service: scores, stores and escalates transactions; serves alerts and cases |
 | `argus-simulator` | Streams synthetic transactions, including seeded fraud patterns |
+
+### Vector search
+
+Cases and policy text are turned into 384-dimension embeddings and stored in Oracle `VECTOR` columns
+(Flyway `V4`). Similarity is ranked in SQL with `VECTOR_DISTANCE(..., COSINE)`.
+
+- **Case summaries:** each case is described in plain text (account, rules triggered, countries, ring)
+  and embedded. Summaries are rebuilt in the background a few seconds after new alerts arrive.
+- **Policies:** four sample policies load on first start. Text is split into chunks of about 600
+  characters and each chunk is embedded.
+- **Embedding model:** `all-MiniLM-L6-v2` through LangChain4j and ONNX Runtime, in-process (the model is
+  bundled in the dependency jar, so it works offline). It sits behind the `Embedder` interface, so
+  Oracle's in-database `VECTOR_EMBEDDING` can replace it later.
+- Searches are exact scans, which is right for this data size. Add a vector index when the data grows.
 
 ## Requirements
 
@@ -41,9 +55,14 @@ MEDIUM and HIGH scores raise an alert. HIGH alerts are grouped into one active c
 | `GET /api/alerts?limit=50` | Recent alerts, newest first |
 | `GET /api/cases?status=OPEN` | Cases, riskiest first |
 | `GET /api/cases/{id}` | One case with its alerts |
-| `PATCH /api/cases/{id}/status` | Body `{"status":"INVESTIGATING"}`; OPEN, INVESTIGATING, ESCALATED or CLOSED |
+| `PATCH /api/cases/{id}/status` | Body `{"status":"INVESTIGATING"}`; OPEN, INVESTIGATING, ESCALATED or CLOSED. Closing needs `"resolution":"CONFIRMED_FRAUD"` or `"FALSE_POSITIVE"` |
 | `GET /api/rings?minSize=3` | Detected fraud rings, largest first, with devices, transfer loops, alert stats and active case ids |
 | `GET /api/rings/by-account/{id}` | The ring an account belongs to (404 if none) |
+
+| `GET /api/cases/{id}/similar?limit=5&resolvedOnly=false` | Past cases that look like this one, with their outcome |
+| `GET /api/search/cases?q=...` | Find cases from a plain-language description |
+| `GET /api/policies/search?q=...` | Find the policy passages that answer a question |
+| `GET/POST /api/policies`, `DELETE /api/policies/{id}` | List, add (`{"title","content"}`) and remove policy documents |
 
 ### Graph ring detection
 

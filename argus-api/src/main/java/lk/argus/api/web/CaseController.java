@@ -52,7 +52,14 @@ public class CaseController {
         if (!CaseRepository.STATUSES.contains(status)) {
             throw new IllegalArgumentException("status must be one of " + CaseRepository.STATUSES);
         }
-        if (!cases.updateStatus(id, status)) return ResponseEntity.notFound().build();
+        String resolution = body.get("resolution") == null ? null : body.get("resolution").toUpperCase();
+        if (resolution != null && !CaseRepository.RESOLUTIONS.contains(resolution)) {
+            throw new IllegalArgumentException("resolution must be one of " + CaseRepository.RESOLUTIONS);
+        }
+        if ("CLOSED".equals(status) && resolution == null) {
+            throw new IllegalArgumentException("closing a case requires a resolution: " + CaseRepository.RESOLUTIONS);
+        }
+        if (!cases.updateStatus(id, status, resolution)) return ResponseEntity.notFound().build();
         return ResponseEntity.ok(cases.find(id).orElseThrow());
     }
 }

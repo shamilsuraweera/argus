@@ -23,6 +23,7 @@
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <spring-boot.version>4.2.0</spring-boot.version>
     <ojdbc.version>23.26.4.0.0</ojdbc.version>
+    <langchain4j-embeddings.version>1.24.1-beta34</langchain4j-embeddings.version>
   </properties>
 
   <dependencyManagement>
