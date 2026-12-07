@@ -14,15 +14,18 @@
       <svg viewBox="0 0 32 32" width="26" height="26" aria-hidden="true"><circle cx="16" cy="16" r="14" fill="var(--series-1)"/><circle cx="16" cy="16" r="6" fill="var(--surface)"/><circle cx="16" cy="16" r="2.5" fill="var(--text)"/></svg>
       <span>Argus</span>
     </a>
-    <nav id="nav" aria-label="Main">
+    <nav id="nav" aria-label="Main" hidden>
       <a href="#/" data-route="dashboard">Dashboard</a>
       <a href="#/cases" data-route="cases">Cases</a>
       <a href="#/rings" data-route="rings">Rings</a>
       <a href="#/policies" data-route="policies">Policies</a>
       <a href="#/copilot" data-route="copilot">Copilot</a>
+      <a href="#/users" data-route="users" id="nav-users" hidden>Users</a>
     </nav>
     <div class="topbar-end">
       <span id="health" class="health" role="status" title="API status"><span class="dot"></span><span class="health-text">checking</span></span>
+      <a id="who" class="who" href="#/account" hidden></a>
+      <button id="signout" class="btn ghost" type="button" hidden>Sign out</button>
       <button id="theme" class="btn ghost" type="button" aria-label="Toggle light and dark theme">Theme</button>
     </div>
   </header>

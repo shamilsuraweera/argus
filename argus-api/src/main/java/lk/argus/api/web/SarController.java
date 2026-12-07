@@ -2,8 +2,8 @@ package lk.argus.api.web;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
+import lk.argus.api.auth.CurrentUser;
 import lk.argus.api.sar.SarContent;
 import lk.argus.api.sar.SarDraft;
 import lk.argus.api.sar.SarMarkdown;
@@ -50,10 +50,10 @@ public class SarController {
         return sar.edit(id, content);
     }
 
-    /** Body: {"reviewer": "name"}. Approved reports are locked. */
+    /** Signed by the person who is signed in (managers and administrators). Approved reports are locked. */
     @PostMapping("/api/sar/{id}/approve")
-    public SarDraft approve(@PathVariable UUID id, @RequestBody Map<String, String> body) {
-        return sar.approve(id, body.get("reviewer"));
+    public SarDraft approve(@PathVariable UUID id) {
+        return sar.approve(id, CurrentUser.require().signature());
     }
 
     @GetMapping("/api/sar/{id}/export")

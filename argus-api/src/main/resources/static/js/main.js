@@ -5,6 +5,11 @@ import caseDetail from './views/caseDetail.js';
 import { ringList, ringDetail } from './views/rings.js';
 import policies from './views/policies.js';
 import copilot from './views/copilot.js';
+import login from './views/login.js';
+import account from './views/account.js';
+import users from './views/users.js';
+import { api } from './api.js';
+import { session, can, roleLabel } from './auth.js';
 
 const routes = [
   [/^\/?$/, 'dashboard', dashboard],
@@ -14,6 +19,8 @@ const routes = [
   [/^\/rings\/([^/]+)$/, 'rings', (el, m) => ringDetail(el, { account: decodeURIComponent(m[1]) })],
   [/^\/policies\/?$/, 'policies', policies],
   [/^\/copilot\/?$/, 'copilot', copilot],
+  [/^\/account\/?$/, 'account', account],
+  [/^\/users\/?$/, 'users', (el) => (can('ADMIN') ? users(el) : el.append(h('div', { class: 'empty' }, 'Only administrators can manage users.')))],
 ];
 
 const app = document.getElementById('app');
@@ -35,8 +42,35 @@ function route() {
   }
   app.append(h('div', { class: 'empty' }, 'Page not found. ', h('a', { href: '#/' }, 'Go to the dashboard')));
 }
-window.addEventListener('hashchange', route);
-route();
+window.addEventListener('hashchange', () => { if (session.user) route(); });
+
+// sign-in state: the shell (nav, user name) only shows for a signed-in person
+const $ = id => document.getElementById(id);
+function showSignedIn(user) {
+  session.user = user;
+  $('nav').hidden = false;
+  $('nav-users').hidden = !can('ADMIN');
+  $('signout').hidden = false;
+  const who = $('who'); who.hidden = false;
+  clear(who).append(user.displayName, h('small', {}, roleLabel(user.role)));
+  if (!location.hash || location.hash === '#/login') location.hash = '#/';
+  route();
+}
+function showSignedOut() {
+  session.user = null;
+  if (cleanup) { try { cleanup(); } catch { /* ignore */ } cleanup = null; }
+  for (const id of ['nav', 'signout', 'who']) $(id).hidden = true;
+  clear(app);
+  login(app, showSignedIn);
+  document.title = 'Argus · Sign in';
+}
+window.addEventListener('argus:signed-out', () => { if (session.user) showSignedOut(); });
+$('signout').addEventListener('click', async () => {
+  try { await api('/auth/logout', { method: 'POST' }); } catch { /* the session may already be gone */ }
+  location.hash = '#/';
+  showSignedOut();
+});
+api('/auth/me').then(showSignedIn, showSignedOut);
 
 // theme: follows the OS until the user picks one
 const root = document.documentElement;

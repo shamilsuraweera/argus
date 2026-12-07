@@ -1,5 +1,11 @@
 server:
   port: ${ARGUS_PORT:8090}
+  servlet:
+    session:
+      timeout: 8h
+      cookie:
+        http-only: true
+        same-site: lax
 
 spring:
   application:
@@ -19,6 +25,9 @@ management:
         include: health,info
 
 argus:
+  security:
+    ingest-key: ${ARGUS_INGEST_KEY:}
+    admin-password: ${ARGUS_ADMIN_PASSWORD:}
   copilot:
     model: ${ARGUS_COPILOT_MODEL:claude-opus-5-5}
     effort: ${ARGUS_COPILOT_EFFORT:medium}

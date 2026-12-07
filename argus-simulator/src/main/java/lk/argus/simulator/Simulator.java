@@ -14,6 +14,8 @@ import java.util.concurrent.Executors;
  * Roughly 1 in 10 transactions comes from one of 3 seeded fraud rings.
  */
 public class Simulator {
+    private static final String API_KEY = System.getenv().getOrDefault("ARGUS_INGEST_KEY", "");
+
 
     private static final List<String> COUNTRIES = List.of("LK", "IN", "GB", "US", "SG", "AE");
     private static final List<String> RISKY = List.of("KP", "IR", "SY");
@@ -66,9 +68,14 @@ public class Simulator {
         try {
             var req = HttpRequest.newBuilder(URI.create(base + "/api/transactions"))
                     .header("Content-Type", "application/json")
+                    .header("X-Api-Key", API_KEY)
                     .POST(HttpRequest.BodyPublishers.ofString(json))
                     .build();
             var res = http.send(req, HttpResponse.BodyHandlers.ofString());
+            if (res.statusCode() == 401) {
+                System.err.println("The API rejected the ingest key. Set ARGUS_INGEST_KEY to the same value the API runs with.");
+                System.exit(1);
+            }
             if (res.body().contains("\"level\":\"HIGH\"")) System.out.println("HIGH  " + res.body());
         } catch (Exception e) {
             System.err.println("send failed: " + e.getMessage());

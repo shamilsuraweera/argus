@@ -63,10 +63,14 @@ docker compose up -d           # Oracle Free on localhost:1521 (wait for "DATABA
 ./mvnw -pl argus-api spring-boot:run
 ```
 
-Score one transaction:
+The first start creates an administrator named `admin`. Set `ARGUS_ADMIN_PASSWORD` (12+ characters) to choose its
+password; otherwise a random one is printed once in the API log. Set `ARGUS_INGEST_KEY` to a secret for the
+simulator and other machine clients (a random one is printed in the log if unset). See [Security](#security).
+
+Score one transaction (machine clients send the ingest key):
 
 ```bash
-curl -s localhost:8090/api/transactions -H 'Content-Type: application/json' \
+curl -s localhost:8090/api/transactions -H 'Content-Type: application/json' -H "X-Api-Key: $ARGUS_INGEST_KEY" \
   -d '{"accountId":"ACC-1","counterpartyId":"ACC-2","amount":25000,"currency":"USD","country":"KP","deviceId":"DEV-9"}'
 ```
 
@@ -92,7 +96,7 @@ MEDIUM and HIGH scores raise an alert. HIGH alerts are grouped into one active c
 
 ### Web UI
 
-Open **http://localhost:8090/** once the API is running. It is plain HTML, CSS and JavaScript served by the
+Open **http://localhost:8090/** once the API is running and sign in. It is plain HTML, CSS and JavaScript served by the
 API (no build step), with light and dark themes.
 
 | Page | What it shows |
@@ -103,6 +107,8 @@ API (no build step), with light and dark themes.
 | Rings | All detected rings and a drawn graph of each |
 | Policies | Search policy by meaning, add and delete policy documents |
 | Copilot | Full-page chat |
+| Users | Administrators add people, change roles, reset passwords, disable accounts |
+| Account | Change your own password |
 
 ### Graph ring detection
 
@@ -117,17 +123,37 @@ edges. They are kept current on every ingest and exposed to Oracle as the SQL pr
 Stream traffic:
 
 ```bash
-java -jar argus-simulator/target/argus-simulator-0.1.0-SNAPSHOT.jar http://localhost:8090 200
+ARGUS_INGEST_KEY=<the same key the API uses> \
+  java -jar argus-simulator/target/argus-simulator-0.1.0-SNAPSHOT.jar http://localhost:8090 200
 ```
 
 The schema is managed by Flyway (`argus-api/src/main/resources/db/migration`) and is applied automatically when the API starts.
+
+### Security
+
+People sign in with a username and password (BCrypt hashes in Oracle) and get an HttpOnly, SameSite session cookie
+that lasts 8 hours; state-changing requests also need the CSRF token (the web app handles this). Argus
+re-reads the account on every request, so disabling a user or changing a role takes effect immediately.
+Five failed sign-ins lock a username for five minutes. Sign-ins, failures and account changes are written to
+`security_events`, and each copilot question records who asked it. A signed report names the person who approved it.
+
+| Role | Can |
+|---|---|
+| Viewer | Read cases, rings, policies, reports and the dashboard |
+| Analyst | Plus update cases, use the copilot, draft and edit reports |
+| Manager | Plus approve reports and add or delete policies |
+| Admin | Plus manage users (`/api/users`) |
+
+`POST /api/transactions` accepts only the ingest key (`X-Api-Key`), which grants nothing else. Every other `/api`
+path is closed unless a rule opens it. Not yet covered: single sign-on, multi-factor, and a limit on sign-in
+attempts by address (the lockout is per username and in memory).
 
 ### Suspicious activity reports
 
 From a case page, "Draft a report" produces a Suspicious Activity Report (SAR) draft. Argus gathers the evidence
 deterministically (case, alerts, totals, ring, similar resolved cases, policy passages) and Claude writes only the
-narrative sections from it, constrained to a JSON schema. The analyst edits the text, then approves it with their name,
-which locks that version. The model's original text is kept next to the edited text, and every report can be downloaded as Markdown.
+narrative sections from it, constrained to a JSON schema. The analyst edits the text, then a manager approves it,
+which locks that version and signs it with their name. The model's original text is kept next to the edited text, and every report can be downloaded as Markdown.
 
 | Endpoint | Purpose |
 |---|---|
@@ -135,7 +161,7 @@ which locks that version. The model's original text is kept next to the edited t
 | `GET /api/cases/{id}/sar` | All versions, newest first |
 | `GET /api/sar/{id}` | One version |
 | `PUT /api/sar/{id}` | Save the analyst's edits (drafts only) |
-| `POST /api/sar/{id}/approve` | Body `{"reviewer":"Name"}`; locks the version |
+| `POST /api/sar/{id}/approve` | Managers and admins; signed with the caller's name; locks the version |
 | `GET /api/sar/{id}/export` | Markdown download |
 
 Needs `ANTHROPIC_API_KEY`, like the copilot. Drafts are AI-generated and must be checked before filing.
@@ -146,4 +172,4 @@ Needs `ANTHROPIC_API_KEY`, like the copilot. Drafts are AI-generated and must be
 2. Graph: ring detection with SQL/PGQ property graphs
 3. Vectors: embeddings, similar-case search, policy retrieval
 4. Copilot: tool-using assistant and chat UI
-5. Polish: audit trail, SAR drafting, dashboards (done); authentication, vector index (next)
+5. Polish: audit trail, SAR drafting, dashboards, authentication with roles (done); vector index (next)

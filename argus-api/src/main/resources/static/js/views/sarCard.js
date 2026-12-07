@@ -1,5 +1,6 @@
 import { h, clear, fmt, errorBox } from '../dom.js';
 import { api } from '../api.js';
+import { can } from '../auth.js';
 
 const LISTS = [
   ['suspiciousIndicators', 'Suspicious indicators'],
@@ -40,14 +41,14 @@ export function sarCard(caseId) {
     clear(body);
     if (!drafts.length) {
       body.append(h('p', { class: 'sub', style: 'margin-bottom:10px' }, 'Argus gathers the facts from the case, ring and policies. Claude writes the narrative from them. You review, edit and approve.'),
-        generateButton('Draft a report'));
+        can('ANALYST') ? generateButton('Draft a report') : h('p', { class: 'muted' }, 'No report has been drafted yet.'));
       return;
     }
     const d = drafts.find(x => x.id === selected);
     const versions = h('select', { 'aria-label': 'Report version' }, drafts.map(x => h('option', { value: x.id, selected: x.id === d.id }, `v${x.version} · ${x.status.toLowerCase()}`)));
     versions.addEventListener('change', () => { selected = versions.value; draw(); });
     body.append(h('div', { class: 'toolbar', style: 'margin:0 0 12px' }, versions, statusBadge(d),
-      h('a', { class: 'btn', href: `/api/sar/${d.id}/export`, download: '' }, 'Download .md')), editor(d), h('div', { style: 'margin-top:14px' }, generateButton('Draft a new version')));
+      h('a', { class: 'btn', href: `/api/sar/${d.id}/export`, download: '' }, 'Download .md')), editor(d), can('ANALYST') ? h('div', { style: 'margin-top:14px' }, generateButton('Draft a new version')) : null);
   }
 
   function statusBadge(d) {
@@ -57,7 +58,7 @@ export function sarCard(caseId) {
   }
 
   function editor(d) {
-    const locked = d.status === 'APPROVED';
+    const locked = d.status === 'APPROVED' || !can('ANALYST');
     const c = d.content;
     const subject = h('input', { type: 'text', value: c.subject || '', disabled: locked, 'aria-label': 'Subject', style: 'width:100%' });
     const narrative = h('textarea', { rows: 8, disabled: locked, 'aria-label': 'Narrative', style: 'width:100%' }, c.narrative || '');
@@ -79,19 +80,19 @@ export function sarCard(caseId) {
         try { await api(`/sar/${d.id}`, { method: 'PUT', body: content() }); await load(d.id); }
         catch (e) { msg.className = 'err-text'; msg.textContent = e.message; save.disabled = false; }
       });
-      const reviewer = h('input', { type: 'text', placeholder: 'Your name', 'aria-label': 'Reviewer name' });
       const approve = h('button', { class: 'btn primary', type: 'button' }, 'Approve and lock');
       approve.addEventListener('click', async () => {
-        if (!reviewer.value.trim()) { msg.className = 'err-text'; msg.textContent = 'Enter your name to approve.'; return; }
+        if (!confirm('Approve this report? It is signed with your name and can no longer be edited.')) return;
         approve.disabled = true; msg.className = 'muted'; msg.textContent = 'Approving…';
         try {
           await api(`/sar/${d.id}`, { method: 'PUT', body: content() });
-          await api(`/sar/${d.id}/approve`, { method: 'POST', body: { reviewer: reviewer.value.trim() } });
+          await api(`/sar/${d.id}/approve`, { method: 'POST' });
           await load(d.id);
         } catch (e) { msg.className = 'err-text'; msg.textContent = e.message; approve.disabled = false; }
       });
-      actions.push(h('div', { class: 'toolbar', style: 'margin:12px 0 0' }, save, reviewer, approve, msg));
-    } else {
+      actions.push(h('div', { class: 'toolbar', style: 'margin:12px 0 0' }, save, can('MANAGER') ? approve : null, msg));
+      if (!can('MANAGER')) actions.push(h('p', { class: 'muted', style: 'margin-top:8px;font-size:.85rem' }, 'A manager signs off the report once you have saved your edits.'));
+    } else if (d.status === 'APPROVED') {
       actions.push(h('p', { class: 'muted', style: 'margin-top:10px' }, `Approved by ${d.approvedBy} ${fmt.ago(d.approvedAt)}. Locked: draft a new version to change it.`));
     }
     return h('div', {}, factsBox,

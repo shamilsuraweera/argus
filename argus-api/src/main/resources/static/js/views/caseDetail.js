@@ -3,6 +3,7 @@ import { api } from '../api.js';
 import { ringGraph } from '../graph.js';
 import { chatPanel } from '../chat.js';
 import { sarCard } from './sarCard.js';
+import { can } from '../auth.js';
 
 export default function caseDetail(el, { id }) {
   const head = h('div', {}, loading());
@@ -10,7 +11,7 @@ export default function caseDetail(el, { id }) {
   const alertsCard = h('div', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', {}, 'Alerts')), loading());
   const similarCard = h('div', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', {}, 'Similar past cases'), h('span', { class: 'hint' }, 'by meaning, from Oracle vector search')), loading('Comparing'));
   const copilot = h('div', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', {}, 'Copilot'), h('span', { class: 'hint' }, 'knows this case')),
-    chatPanel({ caseId: id, placeholder: 'Ask about this case…', intro: 'Ask me about this case. I look things up in Argus and cite what I use.',
+    !can('ANALYST') ? empty('The copilot is available to analysts and above.') : chatPanel({ caseId: id, placeholder: 'Ask about this case…', intro: 'Ask me about this case. I look things up in Argus and cite what I use.',
       suggestions: ['Why was this case flagged?', 'Is this account part of a ring?', 'Have we seen similar cases, and how did they end?', 'What does our policy say we should do?'] }));
 
   el.append(h('p', {}, h('a', { href: '#/cases' }, '← All cases')), head,
@@ -82,5 +83,5 @@ function header(c, reload) {
   });
   return h('div', { class: 'page-head' },
     h('div', {}, h('h1', {}, c.title), h('p', { class: 'sub' }, riskBadge(c.maxScore), ' ', statusBadge(c.status, c.resolution), h('span', { class: 'muted' }, ` · ${c.alertCount} alerts · opened ${fmt.ago(c.openedAt)}`))),
-    h('div', { class: 'toolbar', style: 'margin:0' }, h('label', { class: 'field' }, 'Status', statusSel), outcome, apply, msg));
+    can('ANALYST') ? h('div', { class: 'toolbar', style: 'margin:0' }, h('label', { class: 'field' }, 'Status', statusSel), outcome, apply, msg) : null);
 }

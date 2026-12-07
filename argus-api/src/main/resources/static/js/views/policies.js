@@ -1,5 +1,6 @@
 import { h, clear, empty, errorBox, loading } from '../dom.js';
 import { api } from '../api.js';
+import { can } from '../auth.js';
 
 export default function policies(el) {
   const results = h('div', {});
@@ -26,7 +27,7 @@ export default function policies(el) {
       const list = await api('/policies');
       clear(docs).append(list.length ? h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Policy'), h('th', { class: 'num' }, 'Passages'), h('th', {}, ''))),
         h('tbody', {}, list.map(d => h('tr', {}, h('td', {}, d.title), h('td', { class: 'num' }, d.chunks),
-          h('td', { style: 'text-align:right' }, h('button', { class: 'btn ghost danger', type: 'button', onclick: async () => {
+          h('td', { style: 'text-align:right' }, !can('MANAGER') ? null : h('button', { class: 'btn ghost danger', type: 'button', onclick: async () => {
             if (!confirm(`Delete "${d.title}"?`)) return;
             try { await api('/policies/' + d.id, { method: 'DELETE' }); loadDocs(); } catch (err) { alert(err.message); }
           } }, 'Delete')))))) : empty('No policy documents.'));
@@ -49,7 +50,7 @@ export default function policies(el) {
       results,
       h('div', { class: 'grid cols-2' },
         h('div', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', {}, 'Policy documents')), docs),
-        h('form', { class: 'card', onsubmit: add }, h('div', { class: 'card-head' }, h('h2', {}, 'Add a policy')),
+        !can('MANAGER') ? null : h('form', { class: 'card', onsubmit: add }, h('div', { class: 'card-head' }, h('h2', {}, 'Add a policy')),
           h('div', { class: 'stack', style: 'gap:10px' }, title, content, h('div', {}, h('button', { class: 'btn primary', type: 'submit' }, 'Add policy'), ' ', addMsg))))));
   loadDocs();
 }

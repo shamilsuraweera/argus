@@ -206,3 +206,9 @@ a.cite { color: var(--series-1); }
   .tile .value { font-size: 1.6rem; }
   .chat, .chat.tall { height: min(560px, calc(100vh - 120px)); }
 }
+
+.who { color: var(--text); font-size: .9rem; text-decoration: none; padding: 4px 8px; border-radius: 8px; }
+.who:hover { background: var(--hover); }
+.who small { color: var(--text-2); margin-left: 4px; }
+.login { display: grid; place-items: center; min-height: 60vh; }
+.login .card { width: min(380px, 100%); }
