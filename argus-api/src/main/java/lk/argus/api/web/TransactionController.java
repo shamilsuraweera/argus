@@ -1,28 +1,25 @@
 package lk.argus.api.web;
 
-import lk.argus.api.scoring.ScoringService;
-import lk.argus.common.RiskAssessment;
+import lk.argus.api.ingest.IngestService;
+import lk.argus.api.ingest.IngestService.IngestResult;
 import lk.argus.common.Transaction;
-import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @RequestMapping("/api/transactions")
 public class TransactionController {
 
-    private final ScoringService scoring;
+    private final IngestService ingest;
 
-    public TransactionController(ScoringService scoring) {
-        this.scoring = scoring;
+    public TransactionController(IngestService ingest) {
+        this.ingest = ingest;
     }
 
     @PostMapping
-    @ResponseStatus(HttpStatus.OK)
-    public RiskAssessment ingest(@RequestBody Transaction tx) {
-        return scoring.score(tx);
+    public IngestResult ingest(@RequestBody Transaction tx) {
+        return ingest.ingest(tx);
     }
 }

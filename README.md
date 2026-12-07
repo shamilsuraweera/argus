@@ -6,12 +6,12 @@ ask questions in plain language, answered from graph, vector and policy data wit
 
 ## Status
 
-Phase 1 scaffold: rules-based scoring API, transaction simulator, Oracle schema.
+Phase 1: rules-based scoring, persistence to Oracle, alerts and cases, transaction simulator.
 
 | Module | Purpose |
 |---|---|
 | `argus-common` | Shared domain records (`Transaction`, `RiskAssessment`, `RuleHit`) |
-| `argus-api` | Spring Boot 4 service: `POST /api/transactions` returns a risk assessment |
+| `argus-api` | Spring Boot 4 service: scores, stores and escalates transactions; serves alerts and cases |
 | `argus-simulator` | Streams synthetic transactions, including seeded fraud patterns |
 
 ## Requirements
@@ -32,6 +32,16 @@ Score one transaction:
 curl -s localhost:8090/api/transactions -H 'Content-Type: application/json' \
   -d '{"accountId":"ACC-1","counterpartyId":"ACC-2","amount":25000,"currency":"USD","country":"KP","deviceId":"DEV-9"}'
 ```
+
+MEDIUM and HIGH scores raise an alert. HIGH alerts are grouped into one active case per account.
+
+| Endpoint | Purpose |
+|---|---|
+| `POST /api/transactions` | Score and store a transaction; returns the assessment, `alertId` and `caseId` |
+| `GET /api/alerts?limit=50` | Recent alerts, newest first |
+| `GET /api/cases?status=OPEN` | Cases, riskiest first |
+| `GET /api/cases/{id}` | One case with its alerts |
+| `PATCH /api/cases/{id}/status` | Body `{"status":"INVESTIGATING"}`; OPEN, INVESTIGATING, ESCALATED or CLOSED |
 
 Stream traffic:
 

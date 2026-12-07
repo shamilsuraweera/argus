@@ -1,0 +1,58 @@
+package lk.argus.api.web;
+
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import lk.argus.api.persistence.AlertRepository;
+import lk.argus.api.persistence.AlertRepository.AlertView;
+import lk.argus.api.persistence.CaseRepository;
+import lk.argus.api.persistence.CaseRepository.CaseView;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@RequestMapping("/api/cases")
+public class CaseController {
+
+    public record CaseDetail(CaseView fraudCase, List<AlertView> alerts) {}
+
+    private final CaseRepository cases;
+    private final AlertRepository alerts;
+
+    public CaseController(CaseRepository cases, AlertRepository alerts) {
+        this.cases = cases;
+        this.alerts = alerts;
+    }
+
+    @GetMapping
+    public List<CaseView> list(@RequestParam(required = false) String status,
+                               @RequestParam(defaultValue = "50") int limit) {
+        if (status != null && !CaseRepository.STATUSES.contains(status.toUpperCase())) {
+            throw new IllegalArgumentException("status must be one of " + CaseRepository.STATUSES);
+        }
+        return cases.list(status == null ? null : status.toUpperCase(), Math.clamp(limit, 1, 500));
+    }
+
+    @GetMapping("/{id}")
+    public ResponseEntity<CaseDetail> get(@PathVariable UUID id) {
+        return cases.find(id)
+                .map(c -> ResponseEntity.ok(new CaseDetail(c, alerts.forCase(id))))
+                .orElseGet(() -> ResponseEntity.notFound().build());
+    }
+
+    @PatchMapping("/{id}/status")
+    public ResponseEntity<?> updateStatus(@PathVariable UUID id, @RequestBody Map<String, String> body) {
+        String status = body.getOrDefault("status", "").toUpperCase();
+        if (!CaseRepository.STATUSES.contains(status)) {
+            throw new IllegalArgumentException("status must be one of " + CaseRepository.STATUSES);
+        }
+        if (!cases.updateStatus(id, status)) return ResponseEntity.notFound().build();
+        return ResponseEntity.ok(cases.find(id).orElseThrow());
+    }
+}
