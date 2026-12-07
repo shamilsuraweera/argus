@@ -40,8 +40,9 @@ public class IngestService {
     public IngestResult ingest(Transaction tx) {
         RiskAssessment risk = scoring.score(tx);
 
-        transactions.ensureAndLockAccount(tx.accountId(), tx.country());
+        transactions.ensureAndLockAccount(tx.accountId(), tx.country(), tx.counterpartyId());
         transactions.save(tx, risk, json.writeValueAsString(tx));
+        transactions.recordGraph(tx);
 
         if (risk.level() == RiskLevel.LOW) return new IngestResult(risk, null, null);
 

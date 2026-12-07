@@ -6,7 +6,7 @@ ask questions in plain language, answered from graph, vector and policy data wit
 
 ## Status
 
-Phase 1: rules-based scoring, persistence to Oracle, alerts and cases, transaction simulator.
+Phases 1 and 2: rules-based scoring, persistence to Oracle, alerts and cases, graph ring detection, transaction simulator.
 
 | Module | Purpose |
 |---|---|
@@ -42,6 +42,18 @@ MEDIUM and HIGH scores raise an alert. HIGH alerts are grouped into one active c
 | `GET /api/cases?status=OPEN` | Cases, riskiest first |
 | `GET /api/cases/{id}` | One case with its alerts |
 | `PATCH /api/cases/{id}/status` | Body `{"status":"INVESTIGATING"}`; OPEN, INVESTIGATING, ESCALATED or CLOSED |
+| `GET /api/rings?minSize=3` | Detected fraud rings, largest first, with devices, transfer loops, alert stats and active case ids |
+| `GET /api/rings/by-account/{id}` | The ring an account belongs to (404 if none) |
+
+### Graph ring detection
+
+Accounts and devices are graph vertices; account-to-device usage and account-to-account transfers are
+edges. They are kept current on every ingest and exposed to Oracle as the SQL property graph
+`ARGUS_GRAPH` (Flyway `V3`), queried with `GRAPH_TABLE` (SQL/PGQ).
+
+- **Ring** = accounts tied by a hub device (used by 3+ accounts) or by a loop of transfers (length 2 or 3).
+- **Live rule** `SHARED_DEVICE` adds 25 points when a transaction's device is already used by 2+ other accounts.
+- The simulator seeds 3 rings (`ACC-R1-*` to `ACC-R3-*`): 4 accounts each sharing one device, with a transfer loop.
 
 Stream traffic:
 
