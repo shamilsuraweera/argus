@@ -7,6 +7,7 @@ import static org.springframework.http.HttpMethod.POST;
 import static org.springframework.http.HttpMethod.PUT;
 
 import java.nio.charset.StandardCharsets;
+import lk.argus.api.audit.AuditLog;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Bean;
@@ -64,7 +65,7 @@ public class SecurityConfig {
     }
 
     @Bean
-    SecurityFilterChain filterChain(HttpSecurity http, UserRepository users, SecurityProperties props, SecurityEvents events) throws Exception {
+    SecurityFilterChain filterChain(HttpSecurity http, UserRepository users, SecurityProperties props, AuditLog events) throws Exception {
         String ingestKey = props.ingestKey();
         if (ingestKey == null || ingestKey.isBlank()) {
             ingestKey = UserService.newIngestKey();
@@ -84,7 +85,7 @@ public class SecurityConfig {
                     "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'")))
             .logout(l -> l.logoutUrl("/api/auth/logout")
                     .logoutSuccessHandler((req, res, auth) -> {
-                        if (auth != null) events.record("LOGOUT", auth.getName(), null, req.getRemoteAddr());
+                        if (auth != null) events.record(auth.getName(), "LOGOUT", "USER", auth.getName(), null);
                         new HttpStatusReturningLogoutSuccessHandler(HttpStatus.NO_CONTENT).onLogoutSuccess(req, res, auth);
                     }).deleteCookies("JSESSIONID"))
             .exceptionHandling(e -> e
@@ -97,6 +98,7 @@ public class SecurityConfig {
                     .requestMatchers(POST, "/api/transactions").hasRole("INGEST")
                     .requestMatchers("/api/users", "/api/users/**").hasRole("ADMIN")
                     .requestMatchers(POST, "/api/vector/**").hasRole("ADMIN")
+                    .requestMatchers(GET, "/api/audit", "/api/audit/**").hasRole("MANAGER")
                     .requestMatchers(POST, "/api/sar/*/approve").hasRole("MANAGER")
                     .requestMatchers(POST, "/api/policies").hasRole("MANAGER")
                     .requestMatchers(DELETE, "/api/policies/*").hasRole("MANAGER")

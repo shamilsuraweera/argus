@@ -105,6 +105,11 @@ public class SarRepository {
                 .param("id", Ids.toBytes(caseId)).query(this::map).list();
     }
 
+    /** Every approved report: the ones whose text must never change. */
+    public List<SarDraft> approved() {
+        return jdbc.sql(SELECT + " WHERE status = 'APPROVED' ORDER BY approved_at").query(this::map).list();
+    }
+
     /** Returns false if the draft is missing or already approved. */
     public boolean updateContent(UUID id, SarContent content) {
         return jdbc.sql("UPDATE sar_drafts SET content = :c, updated_at = SYSTIMESTAMP WHERE id = :id AND status = 'DRAFT'")

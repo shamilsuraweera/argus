@@ -8,10 +8,13 @@ import lk.argus.api.persistence.VectorRepository;
 import lk.argus.api.persistence.VectorRepository.PolicyDoc;
 import lk.argus.api.persistence.VectorRepository.PolicyHit;
 import lk.argus.api.persistence.VectorRepository.SimilarCase;
+import lk.argus.api.audit.AuditChain;
+import lk.argus.api.audit.AuditLog;
 import lk.argus.api.vector.CaseSummaryService;
 import lk.argus.api.vector.Embedder;
 import lk.argus.api.vector.PolicyService;
 import org.springframework.http.ResponseEntity;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -29,9 +32,11 @@ public class SearchController {
     private final CaseSummaryService summaries;
     private final PolicyService policies;
     private final Embedder embedder;
+    private final AuditLog audit;
 
     public SearchController(VectorRepository vectors, CaseRepository cases, CaseSummaryService summaries,
-                            PolicyService policies, Embedder embedder) {
+                            PolicyService policies, Embedder embedder, AuditLog audit) {
+        this.audit = audit;
         this.vectors = vectors;
         this.cases = cases;
         this.summaries = summaries;
@@ -61,15 +66,24 @@ public class SearchController {
     }
 
     @PostMapping("/api/policies")
+    @Transactional
     public Map<String, Object> addPolicy(@RequestBody Map<String, String> body) {
         requireText(body.get("title"));
         requireText(body.get("content"));
-        return Map.of("id", policies.add(body.get("title"), body.get("content")));
+        UUID id = policies.add(body.get("title"), body.get("content"));
+        String title = body.get("title");
+        audit.record("POLICY_ADDED", "POLICY", id.toString(), Map.of("title", title.length() > 200 ? title.substring(0, 200) : title,
+                "contentSha256", AuditChain.sha256(body.get("content"))));
+        return Map.of("id", id);
     }
 
     @DeleteMapping("/api/policies/{id}")
+    @Transactional
     public ResponseEntity<Void> deletePolicy(@PathVariable UUID id) {
-        return vectors.deletePolicy(id) ? ResponseEntity.noContent().build() : ResponseEntity.notFound().build();
+        String title = vectors.policies().stream().filter(p -> p.id().equals(id)).map(PolicyDoc::title).findFirst().orElse(null);
+        if (!vectors.deletePolicy(id)) return ResponseEntity.notFound().build();
+        audit.record("POLICY_DELETED", "POLICY", id.toString(), title == null ? null : Map.of("title", title.length() > 200 ? title.substring(0, 200) : title));
+        return ResponseEntity.noContent().build();
     }
 
     @GetMapping("/api/policies/search")

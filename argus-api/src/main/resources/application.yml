@@ -25,6 +25,8 @@ management:
         include: health,info
 
 argus:
+  audit:
+    key: ${ARGUS_AUDIT_KEY:}
   vector:
     approximate: ${ARGUS_VECTOR_APPROXIMATE:true}
     target-accuracy: ${ARGUS_VECTOR_ACCURACY:95}

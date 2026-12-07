@@ -129,6 +129,7 @@ API (no build step), with light and dark themes.
 | Rings | All detected rings and a drawn graph of each |
 | Policies | Search policy by meaning, add and delete policy documents |
 | Copilot | Full-page chat |
+| Audit | Managers and admins browse the audit log, verify its integrity and download an anchor |
 | Users | Administrators add people, change roles, reset passwords, disable accounts |
 | Account | Change your own password |
 
@@ -156,8 +157,8 @@ The schema is managed by Flyway (`argus-api/src/main/resources/db/migration`) an
 People sign in with a username and password (BCrypt hashes in Oracle) and get an HttpOnly, SameSite session cookie
 that lasts 8 hours; state-changing requests also need the CSRF token (the web app handles this). Argus
 re-reads the account on every request, so disabling a user or changing a role takes effect immediately.
-Five failed sign-ins lock a username for five minutes. Sign-ins, failures and account changes are written to
-`security_events`, and each copilot question records who asked it. A signed report names the person who approved it.
+Five failed sign-ins lock a username for five minutes. Sign-ins, failures and account changes go to the
+[audit log](#tamper-evident-audit), and each copilot question records who asked it. A signed report names the person who approved it.
 
 | Role | Can |
 |---|---|
@@ -169,6 +170,41 @@ Five failed sign-ins lock a username for five minutes. Sign-ins, failures and ac
 `POST /api/transactions` accepts only the ingest key (`X-Api-Key`), which grants nothing else. Every other `/api`
 path is closed unless a rule opens it. Not yet covered: single sign-on, multi-factor, and a limit on sign-in
 attempts by address (the lockout is per username and in memory).
+
+### Tamper-evident audit
+
+Every sign-in, failed sign-in, user change, case status change, report generation, edit and approval, policy change,
+index rebuild and copilot question is written to `audit_log` (Flyway `V9`). The log has two independent protections:
+
+1. **Oracle blockchain table.** The database itself refuses `UPDATE`, `DELETE`, `TRUNCATE` and `ALTER` on it
+   (`ORA-05715`), even for the owner, and chains each row to the previous one with SHA2-512.
+   `DBMS_BLOCKCHAIN_TABLE.VERIFY_ROWS` re-checks that chain.
+2. **Argus's own chain.** Each entry carries `HMAC-SHA256(key, previous hash + its own fields)`. The key
+   (`ARGUS_AUDIT_KEY`) lives outside the database, so someone with full database access cannot rebuild a log that
+   still verifies. Without a key the chain is plain SHA-256 and the API logs a warning.
+
+Entries are written in the same transaction as the action they describe: if the action rolls back, so does its entry,
+and if the entry cannot be written the action does not happen. The only exception is the copilot, which never loses
+an answer over a failed audit write and logs an error instead.
+
+**Verification** (`GET /api/audit/verify`, managers and admins, also the Verify button on the Audit page) recomputes every
+hash, walks the chain from the first entry, asks Oracle to verify its own chain, and cross-checks records the log
+vouches for: copilot questions and answers (fingerprints in the log) and every approved report (a fingerprint of its
+text and evidence). A report whose text is edited with plain SQL after approval shows "Changed since logged" on its page.
+
+**Anchors.** A chain cannot show that entries were cut off its end. `GET /api/audit/anchor` returns the latest link; keep
+a copy outside the database (the API also logs one every ten minutes, so ship logs away). Pass it back as
+`/api/audit/verify?anchorSeq=..&anchorMac=..` to prove the log still contains that entry unchanged.
+
+Try it: change a copilot answer with SQL (`update copilot_audit set answer = '...'`) or an approved report's text in
+`sar_drafts`, then press Verify.
+
+Limits to know:
+- Argus refuses to start if `ARGUS_AUDIT_KEY` is missing or wrong for an existing HMAC chain, rather than append entries nothing could verify. Rotating the key is not supported: earlier entries need the key they were written with.
+- The table is created with `NO DROP UNTIL 0 DAYS IDLE` so a development database can be reset. For production run `ALTER TABLE audit_log NO DROP UNTIL 365 DAYS IDLE;` and ship the anchors.
+- Transactions ingested through `/api/transactions` are not audited (volume); their alerts and cases are in the database as before.
+- The recorded address is the connection's remote address, which is the proxy's address behind a reverse proxy.
+- Anyone who holds both the database and `ARGUS_AUDIT_KEY` can still forge entries; keep the key somewhere the database administrator cannot reach.
 
 ### Suspicious activity reports
 
@@ -194,4 +230,4 @@ Needs `ANTHROPIC_API_KEY`, like the copilot. Drafts are AI-generated and must be
 2. Graph: ring detection with SQL/PGQ property graphs
 3. Vectors: embeddings, similar-case search, policy retrieval
 4. Copilot: tool-using assistant and chat UI
-5. Polish: audit trail, SAR drafting, dashboards, authentication with roles and vector indexes (done); tamper-evident audit (next)
+5. Polish: audit trail, SAR drafting, dashboards, authentication with roles vector indexes and tamper-evident audit (done)

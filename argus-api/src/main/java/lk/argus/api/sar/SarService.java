@@ -1,11 +1,16 @@
 package lk.argus.api.sar;
 
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import lk.argus.api.audit.AuditLog;
+import lk.argus.api.audit.Canonical;
 import lk.argus.api.copilot.CopilotUnavailableException;
 import lk.argus.api.copilot.ModelGateway;
 import lk.argus.api.web.ApiException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -46,8 +51,10 @@ public class SarService {
     private final ModelGateway gateway;
     private final SarRepository repo;
     private final JsonMapper json;
+    private final AuditLog audit;
 
-    public SarService(SarEvidence evidence, ModelGateway gateway, SarRepository repo, JsonMapper json) {
+    public SarService(SarEvidence evidence, ModelGateway gateway, SarRepository repo, JsonMapper json, AuditLog audit) {
+        this.audit = audit;
         this.evidence = evidence;
         this.gateway = gateway;
         this.repo = repo;
@@ -71,7 +78,10 @@ public class SarService {
         if (content.narrative().isBlank()) {
             throw new CopilotUnavailableException(502, "The model returned an empty report. Try again.", null);
         }
-        return repo.create(caseId, facts, content, gateway.modelName(), out.inputTokens(), out.outputTokens());
+        SarDraft draft = repo.create(caseId, facts, content, gateway.modelName(), out.inputTokens(), out.outputTokens());
+        audit.record("SAR_GENERATED", "SAR", draft.id().toString(), fingerprints(draft, Map.of("caseId", caseId.toString(),
+                "version", draft.version(), "model", draft.model())));
+        return draft;
     }
 
     public List<SarDraft> forCase(UUID caseId) {
@@ -82,20 +92,35 @@ public class SarService {
         return repo.find(id).orElseThrow(() -> new ApiException(404, "No report draft with id " + id));
     }
 
+    @Transactional
     public SarDraft edit(UUID id, SarContent content) {
         validate(content);
         SarDraft current = get(id);
         if (!"DRAFT".equals(current.status())) throw new ApiException(409, "An approved report can no longer be edited.");
         if (!repo.updateContent(id, content)) throw new ApiException(409, "An approved report can no longer be edited.");
-        return get(id);
+        SarDraft saved = get(id);
+        audit.record("SAR_EDITED", "SAR", id.toString(), fingerprints(saved, Map.of("version", saved.version())));
+        return saved;
     }
 
+    @Transactional
     public SarDraft approve(UUID id, String reviewer) {
         if (reviewer == null || reviewer.isBlank()) throw new IllegalArgumentException("reviewer name is required");
         if (reviewer.length() > 100) throw new IllegalArgumentException("reviewer name is too long");
         get(id);
         if (!repo.approve(id, reviewer.trim())) throw new ApiException(409, "This report is already approved.");
-        return get(id);
+        SarDraft approved = get(id);
+        audit.record("SAR_APPROVED", "SAR", id.toString(), fingerprints(approved, Map.of("version", approved.version(), "reviewer", reviewer.trim())));
+        return approved;
+    }
+
+    /** The audit detail for a draft: the extra fields, plus fingerprints of what the report says right now. */
+    private Map<String, Object> fingerprints(SarDraft d, Map<String, Object> extra) {
+        var detail = new LinkedHashMap<String, Object>(extra);
+        detail.put("contentSha256", Canonical.sha256(json, d.content()));
+        detail.put("originalSha256", Canonical.sha256(json, d.originalContent()));
+        detail.put("factsSha256", Canonical.sha256(json, d.facts()));
+        return detail;
     }
 
     static void validate(SarContent c) {

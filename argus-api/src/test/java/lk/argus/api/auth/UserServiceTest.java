@@ -20,7 +20,7 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 class UserServiceTest {
 
     private final UserRepository repo = mock(UserRepository.class);
-    private final SecurityEvents events = mock(SecurityEvents.class);
+    private final lk.argus.api.audit.AuditLog events = mock(lk.argus.api.audit.AuditLog.class);
     private final BCryptPasswordEncoder encoder = new BCryptPasswordEncoder(4);
     private final UserService svc = new UserService(repo, encoder, new SecurityProperties("", ""), events);
 

@@ -6,6 +6,7 @@ import java.util.UUID;
 import lk.argus.api.auth.CurrentUser;
 import lk.argus.api.sar.SarContent;
 import lk.argus.api.sar.SarDraft;
+import lk.argus.api.sar.SarIntegrity;
 import lk.argus.api.sar.SarMarkdown;
 import lk.argus.api.sar.SarService;
 import org.springframework.http.ContentDisposition;
@@ -23,9 +24,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class SarController {
 
     private final SarService sar;
+    private final SarIntegrity integrity;
 
-    public SarController(SarService sar) {
+    public SarController(SarService sar, SarIntegrity integrity) {
         this.sar = sar;
+        this.integrity = integrity;
     }
 
     /** Drafts a new report version for the case with Claude. Takes tens of seconds. */
@@ -54,6 +57,12 @@ public class SarController {
     @PostMapping("/api/sar/{id}/approve")
     public SarDraft approve(@PathVariable UUID id) {
         return sar.approve(id, CurrentUser.require().signature());
+    }
+
+    /** Does the report still match what the audit log recorded for it? */
+    @GetMapping("/api/sar/{id}/integrity")
+    public SarIntegrity.Result integrity(@PathVariable UUID id) {
+        return integrity.check(sar.get(id));
     }
 
     @GetMapping("/api/sar/{id}/export")

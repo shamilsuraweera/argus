@@ -3,11 +3,13 @@ package lk.argus.api.web;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import lk.argus.api.audit.AuditLog;
 import lk.argus.api.persistence.AlertRepository;
 import lk.argus.api.persistence.AlertRepository.AlertView;
 import lk.argus.api.persistence.CaseRepository;
 import lk.argus.api.persistence.CaseRepository.CaseView;
 import org.springframework.http.ResponseEntity;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -24,10 +26,12 @@ public class CaseController {
 
     private final CaseRepository cases;
     private final AlertRepository alerts;
+    private final AuditLog audit;
 
-    public CaseController(CaseRepository cases, AlertRepository alerts) {
+    public CaseController(CaseRepository cases, AlertRepository alerts, AuditLog audit) {
         this.cases = cases;
         this.alerts = alerts;
+        this.audit = audit;
     }
 
     @GetMapping
@@ -47,6 +51,7 @@ public class CaseController {
     }
 
     @PatchMapping("/{id}/status")
+    @Transactional
     public ResponseEntity<?> updateStatus(@PathVariable UUID id, @RequestBody Map<String, String> body) {
         String status = body.getOrDefault("status", "").toUpperCase();
         if (!CaseRepository.STATUSES.contains(status)) {
@@ -59,7 +64,13 @@ public class CaseController {
         if ("CLOSED".equals(status) && resolution == null) {
             throw new IllegalArgumentException("closing a case requires a resolution: " + CaseRepository.RESOLUTIONS);
         }
-        if (!cases.updateStatus(id, status, resolution)) return ResponseEntity.notFound().build();
+        CaseView before = cases.find(id).orElse(null);
+        if (before == null || !cases.updateStatus(id, status, resolution)) return ResponseEntity.notFound().build();
+        var detail = new java.util.LinkedHashMap<String, Object>();
+        detail.put("from", before.status());
+        detail.put("to", status);
+        if (resolution != null) detail.put("resolution", resolution);
+        audit.record("CASE_STATUS_CHANGED", "CASE", id.toString(), detail);
         return ResponseEntity.ok(cases.find(id).orElseThrow());
     }
 }

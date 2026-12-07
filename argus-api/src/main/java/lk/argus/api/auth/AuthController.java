@@ -3,6 +3,7 @@ package lk.argus.api.auth;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.util.Map;
+import lk.argus.api.audit.AuditLog;
 import lk.argus.api.web.ApiException;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -25,12 +26,12 @@ public class AuthController {
 
     private final AuthenticationManager authentication;
     private final LoginThrottle throttle;
-    private final SecurityEvents events;
+    private final AuditLog events;
     private final UserRepository users;
     private final UserService userService;
     private final HttpSessionSecurityContextRepository contexts = new HttpSessionSecurityContextRepository();
 
-    public AuthController(AuthenticationManager authentication, LoginThrottle throttle, SecurityEvents events,
+    public AuthController(AuthenticationManager authentication, LoginThrottle throttle, AuditLog events,
                           UserRepository users, UserService userService) {
         this.authentication = authentication;
         this.throttle = throttle;
@@ -46,7 +47,7 @@ public class AuthController {
         String password = body.getOrDefault("password", "");
         long locked = throttle.lockedForSeconds(username);
         if (locked > 0) {
-            events.record("LOGIN_LOCKED", username, null, req.getRemoteAddr());
+            events.record(username, "LOGIN_LOCKED", "USER", username, null);
             throw new ApiException(429, "Too many failed attempts. Try again in " + ((locked + 59) / 60) + " minute(s).");
         }
         Authentication auth;
@@ -54,7 +55,7 @@ public class AuthController {
             auth = authentication.authenticate(UsernamePasswordAuthenticationToken.unauthenticated(username.trim().toLowerCase(), password));
         } catch (AuthenticationException e) {
             throttle.failed(username);
-            events.record("LOGIN_FAIL", username, null, req.getRemoteAddr());
+            events.record(username, "LOGIN_FAIL", "USER", username, null);
             throw new ApiException(401, "Invalid username or password."); // same answer for unknown, wrong password and disabled
         }
         throttle.succeeded(username);
@@ -65,7 +66,7 @@ public class AuthController {
         contexts.saveContext(context, req, res);
         AuthUser user = (AuthUser) auth.getPrincipal();
         users.touchLogin(user.getUsername());
-        events.record("LOGIN_OK", user.getUsername(), null, req.getRemoteAddr());
+        events.record(user.getUsername(), "LOGIN_OK", "USER", user.getUsername(), null);
         return me(user);
     }
 

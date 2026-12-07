@@ -8,6 +8,7 @@ import java.util.UUID;
 import lk.argus.api.copilot.ModelSession.ToolCall;
 import lk.argus.api.copilot.ModelSession.ToolResult;
 import lk.argus.api.copilot.ModelSession.Turn;
+import lk.argus.api.audit.AuditLog;
 import lk.argus.api.persistence.AuditRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -50,6 +51,7 @@ public class CopilotService {
     private final CopilotTools tools;
     private final CopilotProperties props;
     private final AuditRepository audit;
+    private final AuditLog auditLog;
     private final JsonMapper json;
 
     private final Map<String, Conversation> conversations = new LinkedHashMap<>(16, 0.75f, true) {
@@ -65,11 +67,12 @@ public class CopilotService {
     }
 
     public CopilotService(ModelGateway gateway, CopilotTools tools, CopilotProperties props,
-                          AuditRepository audit, JsonMapper json) {
+                          AuditRepository audit, AuditLog auditLog, JsonMapper json) {
         this.gateway = gateway;
         this.tools = tools;
         this.props = props;
         this.audit = audit;
+        this.auditLog = auditLog;
         this.json = json;
     }
 
@@ -149,10 +152,22 @@ public class CopilotService {
     private void record(String id, UUID caseId, String question, String answer, List<ToolCallLog> calls,
                         long in, long out, String outcome) {
         try {
-            audit.recordCopilot(id, caseId, question, answer, json.writeValueAsString(calls),
+            var stored = audit.recordCopilot(id, caseId, question, answer, json.writeValueAsString(calls),
                     gateway.modelName(), in, out, outcome);
+            if (stored != null) { // the tamper-evident log vouches for what was asked and answered
+                var detail = new LinkedHashMap<String, Object>();
+                detail.put("copilotAuditId", stored.id().toString());
+                detail.put("conversationId", id);
+                if (caseId != null) detail.put("caseId", caseId.toString());
+                detail.put("questionSha256", stored.question());
+                detail.put("answerSha256", stored.answer());
+                detail.put("tools", calls.stream().map(ToolCallLog::name).toList());
+                detail.put("outcome", outcome);
+                auditLog.record("COPILOT_QUESTION", caseId == null ? null : "CASE", caseId == null ? null : caseId.toString(), detail);
+            }
         } catch (RuntimeException e) {
-            log.warn("Could not write copilot audit row: {}", e.getMessage()); // never lose the answer over audit
+            // never lose the answer over audit, but make the gap loud
+            log.error("Could not write the copilot audit record: {}", e.getMessage(), e);
         }
     }
 }

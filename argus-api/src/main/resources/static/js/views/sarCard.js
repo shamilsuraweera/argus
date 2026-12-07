@@ -47,7 +47,13 @@ export function sarCard(caseId) {
     const d = drafts.find(x => x.id === selected);
     const versions = h('select', { 'aria-label': 'Report version' }, drafts.map(x => h('option', { value: x.id, selected: x.id === d.id }, `v${x.version} · ${x.status.toLowerCase()}`)));
     versions.addEventListener('change', () => { selected = versions.value; draw(); });
-    body.append(h('div', { class: 'toolbar', style: 'margin:0 0 12px' }, versions, statusBadge(d),
+    const integrity = h('span', { class: 'muted', role: 'status' });
+    api(`/sar/${d.id}/integrity`).then(r => {
+      integrity.className = r.state === 'VERIFIED' ? 'badge low' : r.state === 'MODIFIED' ? 'badge high' : 'badge neutral';
+      integrity.textContent = (r.state === 'VERIFIED' ? '✓ Matches audit log' : r.state === 'MODIFIED' ? '▲ Changed since logged' : '– Not in audit log');
+      integrity.title = r.message;
+    }, () => {});
+    body.append(h('div', { class: 'toolbar', style: 'margin:0 0 12px' }, versions, statusBadge(d), integrity,
       h('a', { class: 'btn', href: `/api/sar/${d.id}/export`, download: '' }, 'Download .md')), editor(d), can('ANALYST') ? h('div', { style: 'margin-top:14px' }, generateButton('Draft a new version')) : null);
   }
 

@@ -48,7 +48,7 @@ class CopilotServiceTest {
             public ModelSession open(String system, List<ToolSpec> specs) { return session; }
             public String modelName() { return "claude-opus-5-5"; }
         };
-        return new CopilotService(gateway, tools, props, audit, JsonMapper.builder().build());
+        return new CopilotService(gateway, tools, props, audit, mock(lk.argus.api.audit.AuditLog.class), JsonMapper.builder().build());
     }
 
     @Test
@@ -136,7 +136,7 @@ class CopilotServiceTest {
             public ModelSession open(String s, List<ToolSpec> t) { return failing; }
             public String modelName() { return "m"; }
         };
-        var svc = new CopilotService(gateway, tools, props, audit, JsonMapper.builder().build());
+        var svc = new CopilotService(gateway, tools, props, audit, mock(lk.argus.api.audit.AuditLog.class), JsonMapper.builder().build());
 
         var e = assertThrows(CopilotUnavailableException.class, () -> svc.chat(null, "q", null));
         assertEquals(503, e.status());

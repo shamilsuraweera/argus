@@ -42,6 +42,8 @@ class SarServiceTest {
                 Map.of("HIGH_AMOUNT", 3), Map.of("KP", 3), null, List.of(), List.of(), List.of());
     }
 
+    private final lk.argus.api.audit.AuditLog audit = mock(lk.argus.api.audit.AuditLog.class);
+
     private SarService service(ModelGateway.Generated generated) {
         ModelGateway gateway = new ModelGateway() {
             public ModelSession open(String s, List<ModelSession.ToolSpec> t) { throw new UnsupportedOperationException(); }
@@ -54,16 +56,21 @@ class SarServiceTest {
             public String modelName() { return "claude-opus-5-5"; }
         };
         when(evidence.gather(caseId)).thenReturn(facts());
-        return new SarService(evidence, gateway, repo, json);
+        return new SarService(evidence, gateway, repo, json, audit);
     }
 
     @Test
     void storesTheModelsSectionsAsANewDraft() {
         var svc = service(new ModelGateway.Generated(GOOD, 4000, 900, false));
-        SarDraft stored = mock(SarDraft.class);
+        var content = new SarContent("Account ACC-1 shows suspected mule activity.", "Between 1 and 2 Dec the account sent three transfers.",
+                List.of("Shared device DEV-X"), List.of("Hold outgoing transfers"), List.of("Money Mule Policy: group review"),
+                List.of("Customer identity not in evidence"));
+        SarDraft stored = new SarDraft(UUID.randomUUID(), caseId, 1, "DRAFT", facts(), content, content, false, "claude-opus-5-5", 4000, 900,
+                Instant.now(), Instant.now(), null, null);
         when(repo.create(eq(caseId), any(), any(), eq("claude-opus-5-5"), eq(4000L), eq(900L))).thenReturn(stored);
 
         assertEquals(stored, svc.generate(caseId));
+        verify(audit).record(eq("SAR_GENERATED"), eq("SAR"), eq(stored.id().toString()), any());
         verify(repo).create(eq(caseId), eq(facts()), eq(new SarContent("Account ACC-1 shows suspected mule activity.",
                 "Between 1 and 2 Dec the account sent three transfers.", List.of("Shared device DEV-X"),
                 List.of("Hold outgoing transfers"), List.of("Money Mule Policy: group review"),

@@ -8,6 +8,7 @@ import copilot from './views/copilot.js';
 import login from './views/login.js';
 import account from './views/account.js';
 import users from './views/users.js';
+import audit from './views/audit.js';
 import { api } from './api.js';
 import { session, can, roleLabel } from './auth.js';
 
@@ -20,6 +21,7 @@ const routes = [
   [/^\/policies\/?$/, 'policies', policies],
   [/^\/copilot\/?$/, 'copilot', copilot],
   [/^\/account\/?$/, 'account', account],
+  [/^\/audit\/?$/, 'audit', (el) => (can('MANAGER') ? audit(el) : el.append(h('div', { class: 'empty' }, 'The audit trail is available to managers and administrators.')))],
   [/^\/users\/?$/, 'users', (el) => (can('ADMIN') ? users(el) : el.append(h('div', { class: 'empty' }, 'Only administrators can manage users.')))],
 ];
 
@@ -50,6 +52,7 @@ function showSignedIn(user) {
   session.user = user;
   $('nav').hidden = false;
   $('nav-users').hidden = !can('ADMIN');
+  $('nav-audit').hidden = !can('MANAGER');
   $('signout').hidden = false;
   const who = $('who'); who.hidden = false;
   clear(who).append(user.displayName, h('small', {}, roleLabel(user.role)));

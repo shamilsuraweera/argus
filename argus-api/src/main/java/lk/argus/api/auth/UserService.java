@@ -1,9 +1,12 @@
 package lk.argus.api.auth;
 
 import java.security.SecureRandom;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.regex.Pattern;
+import lk.argus.api.audit.AuditLog;
 import lk.argus.api.web.ApiException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -12,6 +15,7 @@ import org.springframework.boot.ApplicationRunner;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 /** User administration and the password rules. Also creates the first admin when the table is empty. */
 @Service
@@ -24,9 +28,9 @@ public class UserService implements ApplicationRunner {
     private final UserRepository users;
     private final PasswordEncoder encoder;
     private final SecurityProperties props;
-    private final SecurityEvents events;
+    private final AuditLog events;
 
-    public UserService(UserRepository users, PasswordEncoder encoder, SecurityProperties props, SecurityEvents events) {
+    public UserService(UserRepository users, PasswordEncoder encoder, SecurityProperties props, AuditLog events) {
         this.users = users;
         this.encoder = encoder;
         this.props = props;
@@ -41,13 +45,14 @@ public class UserService implements ApplicationRunner {
         if (generated) password = randomSecret(18);
         checkPassword("admin", password);
         users.create("admin", "Administrator", encoder.encode(password), Role.ADMIN);
-        events.record("USER_CREATED", "admin", "first administrator", null);
+        events.record("system", "USER_CREATED", "USER", "admin", Map.of("role", "ADMIN", "note", "first administrator"));
         if (generated) log.warn("Created the first administrator. Sign in as 'admin' with password: {}  (shown once; set ARGUS_ADMIN_PASSWORD to choose your own)", password);
         else log.info("Created the first administrator 'admin' with the password from ARGUS_ADMIN_PASSWORD");
     }
 
     public List<UserAccount> list() { return users.list(); }
 
+    @Transactional
     public UserAccount create(String actor, String username, String displayName, Role role, String password) {
         String name = UserRepository.normalize(username);
         if (!USERNAME.matcher(name).matches()) throw new IllegalArgumentException("username must be 3 to 40 characters: letters, digits, dot, dash or underscore");
@@ -56,7 +61,7 @@ public class UserService implements ApplicationRunner {
         checkPassword(name, password);
         try {
             UUID id = users.create(name, displayName.trim(), encoder.encode(password), role);
-            events.record("USER_CREATED", actor, name + " as " + role, null);
+            events.record(actor, "USER_CREATED", "USER", name, Map.of("role", role.name()));
             return users.find(id).orElseThrow();
         } catch (DuplicateKeyException e) {
             throw new ApiException(409, "That username is already taken.");
@@ -64,6 +69,7 @@ public class UserService implements ApplicationRunner {
     }
 
     /** Any of the fields may be null to leave it unchanged. */
+    @Transactional
     public UserAccount update(String actor, UUID id, String displayName, Role role, Boolean enabled, String newPassword) {
         UserAccount u = users.find(id).orElseThrow(() -> new ApiException(404, "No user with id " + id));
         Role newRole = role == null ? u.role() : role;
@@ -77,18 +83,23 @@ public class UserService implements ApplicationRunner {
 
         users.update(id, newName, newRole, newEnabled);
         if (newPassword != null) users.setPassword(u.username(), encoder.encode(newPassword));
-        events.record("USER_UPDATED", actor, u.username() + ": role=" + newRole + ", enabled=" + newEnabled
-                + (newPassword != null ? ", password reset" : ""), null);
+        var detail = new LinkedHashMap<String, Object>();
+        detail.put("role", newRole.name());
+        detail.put("enabled", newEnabled);
+        if (!newName.equals(u.displayName())) detail.put("displayNameChanged", true);
+        if (newPassword != null) detail.put("passwordReset", true);
+        events.record(actor, "USER_UPDATED", "USER", u.username(), detail);
         return users.find(id).orElseThrow();
     }
 
     /** A signed-in user changing their own password. */
+    @Transactional
     public void changeOwnPassword(String username, String current, String next) {
         AuthUser u = users.findPrincipal(username).orElseThrow(() -> new ApiException(404, "Unknown user"));
         if (current == null || !encoder.matches(current, u.getPassword())) throw new ApiException(403, "Your current password is not correct.");
         checkPassword(username, next);
         users.setPassword(username, encoder.encode(next));
-        events.record("PASSWORD_CHANGED", username, null, null);
+        events.record(username, "PASSWORD_CHANGED", "USER", username, null);
     }
 
     static void checkPassword(String username, String password) {
