@@ -3,13 +3,18 @@ package lk.argus.api.graph;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import lk.argus.api.graph.RingService.Ring;
 import lk.argus.api.persistence.GraphRepository.DeviceLink;
 import lk.argus.api.persistence.GraphRepository.TransferCycle;
+import lk.argus.api.persistence.GraphRepository;
 import org.junit.jupiter.api.Test;
+
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 class RingServiceTest {
 
@@ -52,5 +57,42 @@ class RingServiceTest {
     void smallGroupsBelowMinimumSizeAreIgnored() {
         var rings = RingService.build(List.of(new DeviceLink("X1", "X2", "D9")), List.of(), Map.of(), Map.of(), 3);
         assertTrue(rings.isEmpty());
+    }
+
+    @Test
+    void graphViewHasMemberAccountsHubDevicesAndRingTransfersOnly() {
+        GraphRepository repo = mock(GraphRepository.class);
+        UUID caseId = UUID.randomUUID();
+        when(repo.deviceLinks()).thenReturn(List.of(new DeviceLink("A1", "A2", "D1"), new DeviceLink("A1", "A3", "D1"), new DeviceLink("A2", "A3", "D1")));
+        when(repo.transferCycles()).thenReturn(List.of());
+        when(repo.alertStats()).thenReturn(Map.of("A1", new int[] {3, 90}));
+        when(repo.activeCases()).thenReturn(Map.of("A1", caseId));
+        when(repo.countries(List.of("A1", "A2", "A3"))).thenReturn(Map.of("A1", "LK"));
+        when(repo.deviceEdges(List.of("A1", "A2", "A3"))).thenReturn(List.of(
+                new GraphRepository.DeviceEdge("A1", "D1", 4), new GraphRepository.DeviceEdge("A1", "OTHER", 1)));
+        when(repo.transferEdgesAmong(List.of("A1", "A2", "A3"))).thenReturn(List.of(
+                new GraphRepository.TransferEdge("A1", "A2", 2, new BigDecimal("500"))));
+
+        var view = new RingService(repo).graphOf("A2").orElseThrow();
+
+        assertEquals("ring-A1", view.ringId());
+        assertEquals(4, view.nodes().size()); // 3 accounts + hub device D1
+        var a1 = view.nodes().stream().filter(n -> n.id().equals("A1")).findFirst().orElseThrow();
+        assertEquals(caseId, a1.caseId());
+        assertEquals(90, a1.maxScore());
+        assertEquals("LK", a1.country());
+        // the one-off device OTHER is not drawn; only the hub device edge and the ring transfer are
+        assertEquals(2, view.edges().size());
+        assertTrue(view.edges().stream().noneMatch(e -> e.target().equals("OTHER")));
+    }
+
+    @Test
+    void graphViewIsEmptyForAccountsOutsideAnyRing() {
+        GraphRepository repo = mock(GraphRepository.class);
+        when(repo.deviceLinks()).thenReturn(List.of());
+        when(repo.transferCycles()).thenReturn(List.of());
+        when(repo.alertStats()).thenReturn(Map.of());
+        when(repo.activeCases()).thenReturn(Map.of());
+        assertTrue(new RingService(repo).graphOf("LONER").isEmpty());
     }
 }

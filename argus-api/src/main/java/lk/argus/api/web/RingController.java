@@ -2,6 +2,7 @@ package lk.argus.api.web;
 
 import java.util.List;
 import lk.argus.api.graph.RingService;
+import lk.argus.api.graph.RingService.GraphView;
 import lk.argus.api.graph.RingService.Ring;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -30,5 +31,11 @@ public class RingController {
                                           @RequestParam(defaultValue = "2") int minSize) {
         return rings.ringOf(accountId, Math.max(2, minSize))
                 .map(ResponseEntity::ok).orElseGet(() -> ResponseEntity.notFound().build());
+    }
+
+    /** Nodes and edges of the ring an account belongs to, ready to draw. */
+    @GetMapping("/by-account/{accountId}/graph")
+    public ResponseEntity<GraphView> graph(@PathVariable String accountId) {
+        return rings.graphOf(accountId).map(ResponseEntity::ok).orElseGet(() -> ResponseEntity.notFound().build());
     }
 }

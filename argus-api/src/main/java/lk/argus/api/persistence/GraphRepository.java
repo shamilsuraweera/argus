@@ -17,6 +17,10 @@ public class GraphRepository {
     /** A closed loop of transfers, e.g. [A, B, C] means A to B to C to A. */
     public record TransferCycle(List<String> accounts) {}
 
+    public record DeviceEdge(String accountId, String deviceId, int txCount) {}
+
+    public record TransferEdge(String from, String to, int count, java.math.BigDecimal total) {}
+
     private final JdbcClient jdbc;
 
     public GraphRepository(JdbcClient jdbc) {
@@ -63,5 +67,31 @@ public class GraphRepository {
         return jdbc.sql("SELECT account_id, id FROM fraud_cases WHERE status <> 'CLOSED' AND account_id IS NOT NULL")
                 .query((rs, i) -> Map.entry(rs.getString(1), Ids.fromBytes(rs.getBytes(2))))
                 .list().stream().collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue, (x, y) -> x));
+    }
+
+    /** Account-to-device edges for the given accounts. */
+    public List<DeviceEdge> deviceEdges(java.util.Collection<String> accountIds) {
+        if (accountIds.isEmpty()) return List.of();
+        return jdbc.sql("SELECT account_id, device_id, tx_count FROM account_devices WHERE account_id IN (:ids)")
+                .param("ids", accountIds)
+                .query((rs, i) -> new DeviceEdge(rs.getString(1), rs.getString(2), rs.getInt(3))).list();
+    }
+
+    /** Transfers where both ends are in the given set of accounts. */
+    public List<TransferEdge> transferEdgesAmong(java.util.Collection<String> accountIds) {
+        if (accountIds.isEmpty()) return List.of();
+        return jdbc.sql("""
+                SELECT account_id, counterparty_id, transfer_count, total_amount FROM account_transfers
+                WHERE account_id IN (:ids) AND counterparty_id IN (:ids) AND account_id <> counterparty_id""")
+                .param("ids", accountIds)
+                .query((rs, i) -> new TransferEdge(rs.getString(1), rs.getString(2), rs.getInt(3), rs.getBigDecimal(4))).list();
+    }
+
+    public Map<String, String> countries(java.util.Collection<String> accountIds) {
+        if (accountIds.isEmpty()) return Map.of();
+        return jdbc.sql("SELECT account_id, country FROM accounts WHERE account_id IN (:ids) AND country IS NOT NULL")
+                .param("ids", accountIds)
+                .query((rs, i) -> Map.entry(rs.getString(1), rs.getString(2))).list().stream()
+                .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue, (x, y) -> x));
     }
 }

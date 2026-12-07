@@ -6,7 +6,7 @@ ask questions in plain language, answered from graph, vector and policy data wit
 
 ## Status
 
-Phases 1 to 4: rules-based scoring, persistence to Oracle, alerts and cases, graph ring detection, vector search, an AI investigator copilot, transaction simulator.
+Phases 1 to 5: rules-based scoring, persistence to Oracle, alerts and cases, graph ring detection, vector search, an AI investigator copilot, a web UI, transaction simulator.
 
 | Module | Purpose |
 |---|---|
@@ -85,8 +85,24 @@ MEDIUM and HIGH scores raise an alert. HIGH alerts are grouped into one active c
 | `GET /api/cases/{id}/similar?limit=5&resolvedOnly=false` | Past cases that look like this one, with their outcome |
 | `GET /api/search/cases?q=...` | Find cases from a plain-language description |
 | `GET /api/policies/search?q=...` | Find the policy passages that answer a question |
+| `GET /api/stats` | Headline numbers and chart data for the dashboard |
+| `GET /api/rings/by-account/{id}/graph` | Nodes and edges of a ring, ready to draw |
 | `POST /api/copilot/chat` | Ask the copilot a question. Body `{"message":"...","conversationId":"optional","caseId":"optional"}` |
 | `GET/POST /api/policies`, `DELETE /api/policies/{id}` | List, add (`{"title","content"}`) and remove policy documents |
+
+### Web UI
+
+Open **http://localhost:8090/** once the API is running. It is plain HTML, CSS and JavaScript served by the
+API (no build step), with light and dark themes.
+
+| Page | What it shows |
+|---|---|
+| Dashboard | Transaction, alert, case and ring counts; cases by status; alerts by risk score; riskiest cases; latest alerts. Refreshes every 10 seconds. |
+| Cases | Case queue, riskiest first, filterable by status and account |
+| Case | Ring graph, alerts with the rules that fired, similar past cases, status and outcome controls, and the copilot scoped to that case |
+| Rings | All detected rings and a drawn graph of each |
+| Policies | Search policy by meaning, add and delete policy documents |
+| Copilot | Full-page chat |
 
 ### Graph ring detection
 

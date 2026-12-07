@@ -27,6 +27,12 @@ public class RingService {
     /** A device only counts as a ring hub when at least this many accounts use it. Two accounts sharing one is noise. */
     static final int MIN_ACCOUNTS_PER_HUB_DEVICE = 3;
 
+    public record GraphNode(String id, String type, String label, String country, int alertCount, int maxScore, UUID caseId) {}
+
+    public record GraphEdge(String source, String target, String kind, int count, java.math.BigDecimal total) {}
+
+    public record GraphView(String ringId, List<GraphNode> nodes, List<GraphEdge> edges) {}
+
     private final GraphRepository graph;
 
     public RingService(GraphRepository graph) {
@@ -39,6 +45,36 @@ public class RingService {
 
     public Optional<Ring> ringOf(String accountId, int minSize) {
         return detect(minSize).stream().filter(r -> r.accounts().contains(accountId)).findFirst();
+    }
+
+    /**
+     * The drawable graph of the ring an account belongs to: member accounts, hub devices (used by 3+ ring
+     * accounts), and the transfers between members.
+     */
+    public Optional<GraphView> graphOf(String accountId) {
+        Optional<Ring> found = ringOf(accountId, 3);
+        if (found.isEmpty()) return Optional.empty();
+        Ring ring = found.get();
+        Map<String, int[]> stats = graph.alertStats();
+        Map<String, UUID> active = graph.activeCases();
+        Map<String, String> countries = graph.countries(ring.accounts());
+
+        List<GraphNode> nodes = new ArrayList<>();
+        for (String a : ring.accounts()) {
+            int[] st = stats.getOrDefault(a, new int[] {0, 0});
+            nodes.add(new GraphNode(a, "account", a, countries.get(a), st[0], st[1], active.get(a)));
+        }
+        List<GraphEdge> edges = new ArrayList<>();
+        for (String device : ring.sharedDevices()) nodes.add(new GraphNode(device, "device", device, null, 0, 0, null));
+        for (var e : graph.deviceEdges(ring.accounts())) {
+            if (ring.sharedDevices().contains(e.deviceId())) {
+                edges.add(new GraphEdge(e.accountId(), e.deviceId(), "uses_device", e.txCount(), null));
+            }
+        }
+        for (var e : graph.transferEdgesAmong(ring.accounts())) {
+            edges.add(new GraphEdge(e.from(), e.to(), "transfers_to", e.count(), e.total()));
+        }
+        return Optional.of(new GraphView(ring.id(), nodes, edges));
     }
 
     /** Pure grouping logic, separated from the database for testing. */
