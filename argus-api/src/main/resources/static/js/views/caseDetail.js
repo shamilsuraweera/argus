@@ -2,6 +2,7 @@ import { h, clear, fmt, riskBadge, statusBadge, resolutionBadge, chips, empty, e
 import { api } from '../api.js';
 import { ringGraph } from '../graph.js';
 import { chatPanel } from '../chat.js';
+import { sarCard } from './sarCard.js';
 
 export default function caseDetail(el, { id }) {
   const head = h('div', {}, loading());
@@ -13,7 +14,7 @@ export default function caseDetail(el, { id }) {
       suggestions: ['Why was this case flagged?', 'Is this account part of a ring?', 'Have we seen similar cases, and how did they end?', 'What does our policy say we should do?'] }));
 
   el.append(h('p', {}, h('a', { href: '#/cases' }, '← All cases')), head,
-    h('div', { class: 'grid case-layout' }, h('div', { class: 'stack' }, graphCard, alertsCard, similarCard), h('div', { class: 'stack', style: 'position:sticky;top:72px' }, copilot)));
+    h('div', { class: 'grid case-layout' }, h('div', { class: 'stack' }, graphCard, alertsCard, similarCard, sarCard(id)), h('div', { class: 'stack', style: 'position:sticky;top:72px' }, copilot)));
 
   let accountId = null;
 

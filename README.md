@@ -6,7 +6,7 @@ ask questions in plain language, answered from graph, vector and policy data wit
 
 ## Status
 
-Phases 1 to 5: rules-based scoring, persistence to Oracle, alerts and cases, graph ring detection, vector search, an AI investigator copilot, a web UI, transaction simulator.
+Phases 1 to 5: rules-based scoring, persistence to Oracle, alerts and cases, graph ring detection, vector search, an AI investigator copilot, SAR draft generation, a web UI, transaction simulator.
 
 | Module | Purpose |
 |---|---|
@@ -122,10 +122,28 @@ java -jar argus-simulator/target/argus-simulator-0.1.0-SNAPSHOT.jar http://local
 
 The schema is managed by Flyway (`argus-api/src/main/resources/db/migration`) and is applied automatically when the API starts.
 
+### Suspicious activity reports
+
+From a case page, "Draft a report" produces a Suspicious Activity Report (SAR) draft. Argus gathers the evidence
+deterministically (case, alerts, totals, ring, similar resolved cases, policy passages) and Claude writes only the
+narrative sections from it, constrained to a JSON schema. The analyst edits the text, then approves it with their name,
+which locks that version. The model's original text is kept next to the edited text, and every report can be downloaded as Markdown.
+
+| Endpoint | Purpose |
+|---|---|
+| `POST /api/cases/{id}/sar` | Draft a new version with Claude (takes up to a minute) |
+| `GET /api/cases/{id}/sar` | All versions, newest first |
+| `GET /api/sar/{id}` | One version |
+| `PUT /api/sar/{id}` | Save the analyst's edits (drafts only) |
+| `POST /api/sar/{id}/approve` | Body `{"reviewer":"Name"}`; locks the version |
+| `GET /api/sar/{id}/export` | Markdown download |
+
+Needs `ANTHROPIC_API_KEY`, like the copilot. Drafts are AI-generated and must be checked before filing.
+
 ## Roadmap
 
 1. Core: ingest, rules, persistence, alerts and cases
 2. Graph: ring detection with SQL/PGQ property graphs
 3. Vectors: embeddings, similar-case search, policy retrieval
 4. Copilot: tool-using assistant and chat UI
-5. Polish: audit trail, report drafting, dashboards
+5. Polish: audit trail, SAR drafting, dashboards (done); authentication, vector index (next)

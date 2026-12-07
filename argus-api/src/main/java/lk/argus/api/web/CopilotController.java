@@ -4,10 +4,6 @@ import java.util.Map;
 import java.util.UUID;
 import lk.argus.api.copilot.CopilotService;
 import lk.argus.api.copilot.CopilotService.Reply;
-import lk.argus.api.copilot.CopilotUnavailableException;
-import org.springframework.http.HttpStatusCode;
-import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -36,10 +32,5 @@ public class CopilotController {
             }
         }
         return copilot.chat(body.get("conversationId"), body.get("message"), case_);
-    }
-
-    @ExceptionHandler(CopilotUnavailableException.class)
-    public ResponseEntity<Map<String, String>> unavailable(CopilotUnavailableException e) {
-        return ResponseEntity.status(HttpStatusCode.valueOf(e.status())).body(Map.of("error", e.getMessage()));
     }
 }

@@ -9,6 +9,7 @@ import com.anthropic.errors.RateLimitException;
 import com.anthropic.errors.UnauthorizedException;
 import com.anthropic.models.beta.AnthropicBeta;
 import com.anthropic.models.beta.messages.BetaContentBlockParam;
+import com.anthropic.models.beta.messages.BetaJsonOutputFormat;
 import com.anthropic.models.beta.messages.BetaMessage;
 import com.anthropic.models.beta.messages.BetaOutputConfig;
 import com.anthropic.models.beta.messages.BetaStopReason;
@@ -17,6 +18,7 @@ import com.anthropic.models.beta.messages.BetaToolResultBlockParam;
 import com.anthropic.models.beta.messages.MessageCreateParams;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.springframework.stereotype.Component;
@@ -55,6 +57,46 @@ public class ClaudeGateway implements ModelGateway {
                 .fallbacksDefault();
         for (ModelSession.ToolSpec t : tools) params.addTool(toBetaTool(t));
         return new ClaudeSession(client(), params);
+    }
+
+    @Override
+    public Generated generateJson(String systemPrompt, String userMessage, Map<String, Object> schema) {
+        Map<String, JsonValue> schemaProps = new LinkedHashMap<>();
+        schema.forEach((k, v) -> schemaProps.put(k, JsonValue.from(v)));
+        MessageCreateParams params = MessageCreateParams.builder()
+                .model(props.model())
+                .maxTokens(props.maxTokens())
+                .system(systemPrompt)
+                .addUserMessage(userMessage)
+                .outputConfig(BetaOutputConfig.builder()
+                        .effort(BetaOutputConfig.Effort.of(props.effort()))
+                        .format(BetaJsonOutputFormat.builder()
+                                .schema(BetaJsonOutputFormat.Schema.builder().additionalProperties(schemaProps).build())
+                                .build())
+                        .build())
+                .addBeta(AnthropicBeta.SERVER_SIDE_FALLBACK_2026_07_01)
+                .fallbacksDefault()
+                .build();
+        BetaMessage message = create(client(), params);
+        StringBuilder text = new StringBuilder();
+        message.content().forEach(block -> block.text().ifPresent(t -> text.append(t.text())));
+        boolean refused = message.stopReason().filter(BetaStopReason.REFUSAL::equals).isPresent();
+        return new Generated(text.toString(), message.usage().inputTokens(), message.usage().outputTokens(), refused);
+    }
+
+    /** Calls Claude and turns SDK failures into errors the API can report. */
+    static BetaMessage create(AnthropicClient client, MessageCreateParams params) {
+        try {
+            return client.beta().messages().create(params);
+        } catch (UnauthorizedException e) {
+            throw new CopilotUnavailableException(503, "Claude rejected the credentials. Set ANTHROPIC_API_KEY (or run `ant auth login`) and restart the API.", e);
+        } catch (RateLimitException e) {
+            throw new CopilotUnavailableException(429, "Claude is rate limiting requests. Try again shortly.", e);
+        } catch (AnthropicServiceException e) {
+            throw new CopilotUnavailableException(502, "Claude returned an error (HTTP " + e.statusCode() + ").", e);
+        } catch (AnthropicException e) {
+            throw new CopilotUnavailableException(502, "Could not reach Claude: " + e.getMessage(), e);
+        }
     }
 
     private AnthropicClient client() {
@@ -117,18 +159,7 @@ public class ClaudeGateway implements ModelGateway {
         }
 
         private Turn call() {
-            BetaMessage message;
-            try {
-                message = client.beta().messages().create(params.build());
-            } catch (UnauthorizedException e) {
-                throw new CopilotUnavailableException(503, "Claude rejected the credentials. Set ANTHROPIC_API_KEY (or run `ant auth login`) and restart the API.", e);
-            } catch (RateLimitException e) {
-                throw new CopilotUnavailableException(429, "Claude is rate limiting requests. Try again shortly.", e);
-            } catch (AnthropicServiceException e) {
-                throw new CopilotUnavailableException(502, "Claude returned an error (HTTP " + e.statusCode() + ").", e);
-            } catch (AnthropicException e) {
-                throw new CopilotUnavailableException(502, "Could not reach Claude: " + e.getMessage(), e);
-            }
+            BetaMessage message = create(client, params.build());
             params.addMessage(message); // replay the response unchanged on the next request
 
             StringBuilder text = new StringBuilder();
