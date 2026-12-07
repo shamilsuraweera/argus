@@ -10,7 +10,6 @@ services:
       APP_USER_PASSWORD: argus_pw
     volumes:
       - argus-oradata:/opt/oracle/oradata
-      - ./db/init:/container-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD", "healthcheck.sh"]
       interval: 10s

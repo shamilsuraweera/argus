@@ -13,7 +13,6 @@ Phase 1 scaffold: rules-based scoring API, transaction simulator, Oracle schema.
 | `argus-common` | Shared domain records (`Transaction`, `RiskAssessment`, `RuleHit`) |
 | `argus-api` | Spring Boot 4 service: `POST /api/transactions` returns a risk assessment |
 | `argus-simulator` | Streams synthetic transactions, including seeded fraud patterns |
-| `db/init` | Oracle schema, applied automatically by Docker Compose |
 
 ## Requirements
 
@@ -22,7 +21,7 @@ Java 25, Maven 3.9+ (or `./mvnw`), Docker (for Oracle Free).
 ## Run
 
 ```bash
-docker compose up -d           # Oracle Free on localhost:1521 (optional for now)
+docker compose up -d           # Oracle Free on localhost:1521 (wait for "DATABASE IS READY TO USE!")
 ./mvnw clean verify            # build + tests
 ./mvnw -pl argus-api spring-boot:run
 ```
@@ -40,7 +39,7 @@ Stream traffic:
 java -jar argus-simulator/target/argus-simulator-0.1.0-SNAPSHOT.jar http://localhost:8090 200
 ```
 
-The scoring endpoint does not persist to Oracle yet; that arrives with the next phase.
+The schema is managed by Flyway (`argus-api/src/main/resources/db/migration`) and is applied automatically when the API starts.
 
 ## Roadmap
 

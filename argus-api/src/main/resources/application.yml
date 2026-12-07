@@ -13,9 +13,6 @@ spring:
     password: ${ARGUS_DB_PASSWORD:argus_pw}
 
 management:
-  health:
-    db:
-      enabled: false   # re-enable once the API persists to Oracle
   endpoints:
     web:
       exposure:
