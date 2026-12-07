@@ -1,12 +1,97 @@
 # Argus
 
-AI-assisted fraud monitoring built on **Java 25** and **Oracle Database 26ai**.
-Argus scores transactions in real time, groups alerts into cases, and (planned) lets investigators
-ask questions in plain language, answered from graph, vector and policy data with citations.
+AI-assisted fraud monitoring built on **Java 25** and **Oracle Database 26ai**. Argus scores transactions in real
+time, groups alerts into cases, finds fraud rings in a property graph, finds similar past cases and policy text with
+vector search, and gives investigators a Claude-powered copilot that answers from that data with citations. It drafts
+Suspicious Activity Reports for an analyst to edit and a manager to approve, and keeps a tamper-evident audit trail.
 
-## Status
+## Quick start: run everything
 
-Phases 1 to 5: rules-based scoring, persistence to Oracle, alerts and cases, graph ring detection, vector search, an AI investigator copilot, SAR draft generation, a web UI, transaction simulator.
+You need Java 25, Docker, and (optionally) an Anthropic API key. Maven is bundled as `./mvnw`.
+
+**1. Start Oracle** (first start takes a minute or two):
+
+```bash
+docker compose up -d
+docker compose ps                    # wait until the oracle service says "healthy"
+```
+
+**2. Build** (downloads dependencies on the first run; the embedding model is bundled):
+
+```bash
+./mvnw clean verify
+```
+
+**3. Choose your secrets** in the shell you will start the API from. Everything except the first line is optional,
+but read the notes:
+
+```bash
+export ANTHROPIC_API_KEY=sk-ant-...        # copilot and report drafting; or run: ant auth login
+export ARGUS_ADMIN_PASSWORD='choose-a-long-password'   # first admin "admin", 12+ characters, must not contain "admin"
+export ARGUS_INGEST_KEY='any-long-random-string'       # lets the simulator post transactions
+export ARGUS_AUDIT_KEY='another-long-random-string'    # keys the audit chain; keep it, you cannot change it later
+```
+
+Without `ANTHROPIC_API_KEY` everything works except the copilot and report drafting (they answer 503). If you leave
+the admin password or ingest key unset, random ones are printed in the API log. Without an audit key the audit chain
+is only SHA-256 and a warning is logged. Once you have started with an audit key you must always start with the same one.
+
+**4. Start the API** (database migrations run automatically; four sample policies load on first start):
+
+```bash
+java -jar argus-api/target/argus-api-0.1.0-SNAPSHOT.jar
+```
+
+Wait for the log line `Started ArgusApplication`. The API and web app are on **http://localhost:8090**
+(set `ARGUS_PORT` to use another port).
+
+**5. Feed it transactions** from a second terminal, with the same ingest key:
+
+```bash
+ARGUS_INGEST_KEY='any-long-random-string' \
+  java -jar argus-simulator/target/argus-simulator-0.1.0-SNAPSHOT.jar http://localhost:8090 300
+```
+
+About one transaction in ten is fraudulent, and three fraud rings are seeded. Cases appear within seconds; case
+summaries are embedded in the background a few seconds later, and similar-case search needs those.
+
+**6. Open http://localhost:8090 and sign in** as `admin` with your admin password. A short tour:
+
+1. **Dashboard**: counts, cases by status, alerts by score. It refreshes itself.
+2. **Cases**, then open the riskiest: the ring graph, the rules that fired, similar past cases, and the copilot scoped to that case ("Why was this flagged?", "Is this account part of a ring?").
+3. Set the case to **Investigating**, or close it as *confirmed fraud* or *false positive*. Closed cases become evidence for future similar-case searches.
+4. **Draft a report** on the case page. Edit the text and save.
+5. **Users** (admin): add a Manager and an Analyst. Sign in as the manager and **approve** the report: only managers can, and it is signed with their name.
+6. **Audit** (manager): see every step so far, press **Verify integrity**, and download an anchor.
+7. **Rings**, **Policies** (add a policy and search it by meaning), and the full-page **Copilot**.
+
+**7. Stop or reset:**
+
+```bash
+# stop the API with Ctrl+C
+docker compose down        # stop Oracle, keep the data
+docker compose down -v     # stop Oracle and delete all data (fresh start; the audit log is reset too)
+```
+
+### Troubleshooting
+
+| Symptom | Fix |
+|---|---|
+| `permission denied` talking to Docker | Add yourself to the `docker` group, then log out and back in |
+| `Port 8090 was already in use` | Start with `ARGUS_PORT=8095` and use that port everywhere |
+| API cannot connect to the database | Oracle is still starting; check `docker compose ps`, then start the API again |
+| Simulator prints `rejected the ingest key` | `ARGUS_INGEST_KEY` must be identical for the API and the simulator |
+| Cannot sign in | Wrong password, or five failures locked that name for five minutes. A forgotten admin password means resetting the data (`docker compose down -v`) |
+| Copilot or report drafting says 503 | `ANTHROPIC_API_KEY` is missing or wrong; set it and restart the API |
+| API refuses to start about `ARGUS_AUDIT_KEY` | The audit log was written with a key; start with that same key (see [Tamper-evident audit](#tamper-evident-audit)) |
+| Similar cases is empty | Summaries are embedded a few seconds after new alerts; wait and reload |
+
+To run from source instead of the jar: `./mvnw -pl argus-api spring-boot:run`.
+
+## Modules and features
+
+Argus scores each transaction with four rules (high amount, high-risk country, velocity, shared device), stores it in
+Oracle, raises an alert for MEDIUM and HIGH scores, and groups HIGH alerts into one active case per account.
 
 | Module | Purpose |
 |---|---|
@@ -57,13 +142,9 @@ it calls read-only tools (`list_cases`, `get_case`, `get_ring`, `similar_cases`,
 query Oracle, cites what it used, and advises rather than decides. Each question, its answer, the tools it
 called and the token usage are stored in `copilot_audit` (Flyway `V5`).
 
-```bash
-export ANTHROPIC_API_KEY=...        # or: ant auth login
-java -jar argus-api/target/argus-api-0.1.0-SNAPSHOT.jar
-
-curl -s localhost:8090/api/copilot/chat -H 'Content-Type: application/json' \
-  -d '{"message":"Which open case is riskiest, and have we seen anything like it before?"}'
-```
+Set `ANTHROPIC_API_KEY` (or run `ant auth login`) before starting the API, sign in, and use the Copilot page or the
+panel on any case. Over HTTP, `POST /api/copilot/chat` with a session cookie and the CSRF header takes
+`{"message":"Which open case is riskiest, and have we seen anything like it before?"}`.
 
 Pass the returned `conversationId` to continue a chat; conversations live in memory (last 200) and reset on
 restart. Without credentials the endpoint returns 503 and the rest of Argus works as normal.
@@ -73,30 +154,15 @@ restart. Without credentials the endpoint returns 503 and the rest of Argus work
 | `ARGUS_COPILOT_MODEL` | `claude-opus-5-5` |
 | `ARGUS_COPILOT_EFFORT` | `medium` |
 
-## Requirements
+## API reference
 
-Java 25, Maven 3.9+ (or `./mvnw`), Docker (for Oracle Free).
-
-## Run
-
-```bash
-docker compose up -d           # Oracle Free on localhost:1521 (wait for "DATABASE IS READY TO USE!")
-./mvnw clean verify            # build + tests
-./mvnw -pl argus-api spring-boot:run
-```
-
-The first start creates an administrator named `admin`. Set `ARGUS_ADMIN_PASSWORD` (12+ characters) to choose its
-password; otherwise a random one is printed once in the API log. Set `ARGUS_INGEST_KEY` to a secret for the
-simulator and other machine clients (a random one is printed in the log if unset). See [Security](#security).
-
-Score one transaction (machine clients send the ingest key):
+Everything under `/api` needs a signed-in session cookie (`POST /api/auth/login`) except transaction ingest, which
+takes the `X-Api-Key` header instead. See [Security](#security) for who may call what. Score one transaction:
 
 ```bash
 curl -s localhost:8090/api/transactions -H 'Content-Type: application/json' -H "X-Api-Key: $ARGUS_INGEST_KEY" \
   -d '{"accountId":"ACC-1","counterpartyId":"ACC-2","amount":25000,"currency":"USD","country":"KP","deviceId":"DEV-9"}'
 ```
-
-MEDIUM and HIGH scores raise an alert. HIGH alerts are grouped into one active case per account.
 
 | Endpoint | Purpose |
 |---|---|
@@ -107,7 +173,6 @@ MEDIUM and HIGH scores raise an alert. HIGH alerts are grouped into one active c
 | `PATCH /api/cases/{id}/status` | Body `{"status":"INVESTIGATING"}`; OPEN, INVESTIGATING, ESCALATED or CLOSED. Closing needs `"resolution":"CONFIRMED_FRAUD"` or `"FALSE_POSITIVE"` |
 | `GET /api/rings?minSize=3` | Detected fraud rings, largest first, with devices, transfer loops, alert stats and active case ids |
 | `GET /api/rings/by-account/{id}` | The ring an account belongs to (404 if none) |
-
 | `GET /api/cases/{id}/similar?limit=5&resolvedOnly=false` | Past cases that look like this one, with their outcome |
 | `GET /api/search/cases?q=...` | Find cases from a plain-language description |
 | `GET /api/policies/search?q=...` | Find the policy passages that answer a question |
@@ -115,6 +180,10 @@ MEDIUM and HIGH scores raise an alert. HIGH alerts are grouped into one active c
 | `GET /api/rings/by-account/{id}/graph` | Nodes and edges of a ring, ready to draw |
 | `POST /api/copilot/chat` | Ask the copilot a question. Body `{"message":"...","conversationId":"optional","caseId":"optional"}` |
 | `GET/POST /api/policies`, `DELETE /api/policies/{id}` | List, add (`{"title","content"}`) and remove policy documents |
+| `/api/auth/*`, `/api/users` | Sign in and out, change password; user administration (admins) |
+| `/api/cases/{id}/sar`, `/api/sar/{id}/*` | Report drafting, editing, approval, export, integrity (see below) |
+| `/api/vector/indexes` | Vector index status and rebuild |
+| `/api/audit`, `/api/audit/verify`, `/api/audit/anchor` | Audit log, verification, anchor (managers) |
 
 ### Web UI
 
@@ -226,8 +295,8 @@ Needs `ANTHROPIC_API_KEY`, like the copilot. Drafts are AI-generated and must be
 
 ## Roadmap
 
-1. Core: ingest, rules, persistence, alerts and cases
-2. Graph: ring detection with SQL/PGQ property graphs
-3. Vectors: embeddings, similar-case search, policy retrieval
-4. Copilot: tool-using assistant and chat UI
-5. Polish: audit trail, SAR drafting, dashboards, authentication with roles vector indexes and tamper-evident audit (done)
+All phases are built: core scoring and cases, graph rings, vector search and indexes, copilot, web UI, SAR drafting,
+authentication with roles, and tamper-evident audit.
+
+Not built yet: single sign-on and multi-factor sign-in, audit-key rotation, Select AI (natural language to SQL), and
+embeddings computed inside Oracle with `VECTOR_EMBEDDING`.
